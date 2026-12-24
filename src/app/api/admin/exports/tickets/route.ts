@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { connection, NextResponse } from "next/server";
 import { jsPDF } from "jspdf";
 import autoTable from "jspdf-autotable";
 
@@ -6,6 +6,7 @@ import { requireRole } from "@/lib/auth/guards";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export async function GET(request: Request) {
+  await connection();
   await requireRole(["admin"]);
   const admin = createAdminClient();
   const url = new URL(request.url);
