@@ -1,0 +1,66 @@
+import QRCode from "qrcode";
+import { NextResponse } from "next/server";
+
+import { createAdminClient } from "@/lib/supabase/admin";
+
+export async function GET(
+  request: Request,
+  context: { params: Promise<{ ticketId: string }> },
+) {
+  const { ticketId } = await context.params;
+  const requestUrl = new URL(request.url);
+  const token = requestUrl.searchParams.get("token");
+
+  if (!token) {
+    return NextResponse.json(
+      { error: "Jeton billet requis." },
+      { status: 403 },
+    );
+  }
+
+  const admin = createAdminClient();
+
+  const { data: ticket, error } = await admin
+    .from("tickets")
+    .select("ticket_code, qr_token")
+    .eq("id", ticketId)
+    .maybeSingle();
+
+  if (error || !ticket) {
+    return NextResponse.json(
+      { error: "Billet introuvable." },
+      { status: 404 },
+    );
+  }
+
+  if (ticket.qr_token !== token) {
+    return NextResponse.json(
+      { error: "Jeton billet invalide." },
+      { status: 403 },
+    );
+  }
+
+  const verificationUrl =
+    `${requestUrl.origin}/tickets/${ticketId}` +
+    `?token=${encodeURIComponent(ticket.qr_token)}`;
+
+  const png = await QRCode.toBuffer(verificationUrl, {
+    type: "png",
+    width: 720,
+    margin: 2,
+    errorCorrectionLevel: "M",
+  });
+
+  const pngBlob = new Blob([new Uint8Array(png)], {
+    type: "image/png",
+  });
+
+  return new NextResponse(pngBlob, {
+    headers: {
+      "Content-Type": "image/png",
+      "Content-Disposition":
+        `attachment; filename="billet-${ticket.ticket_code}.png"`,
+      "Cache-Control": "private, no-store",
+    },
+  });
+}

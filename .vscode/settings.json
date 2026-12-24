@@ -1,0 +1,5 @@
+{
+  "terminal.integrated.env.windows": {
+    "PATH": "C:\\Users\\Daniel_Muela\\.copilot\\session-state\\9f315acc-27fa-4299-904b-6c0e6f88612b\\node24\\node-v24.11.1-win-x64;${env:PATH}"
+  }
+}
