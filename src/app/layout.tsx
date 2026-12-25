@@ -13,9 +13,9 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Festival d'Aviator Music au Cœur du Congo",
+  title: "Aviator Music | Événements & billetterie",
   description:
-    "Billetterie officielle du Festival d'Aviator Music au Cœur du Congo.",
+    "Billetterie officielle des événements Aviator Music organisés dans les provinces de la RDC pour promouvoir la cohésion nationale, l’unité en Christ et l’amour du prochain.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
