@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { Suspense } from "react";
 import { io } from "next/cache";
 
-import { LogoutButton } from "@/components/auth/logout-button";
+import { UserProfileLink } from "@/components/auth/user-profile-link";
 import { requireRole } from "@/lib/auth/guards";
 
 export const instant = false;
@@ -14,13 +14,18 @@ export default async function SellerLayout({
 }) {
   return (
     <main className="min-h-screen bg-zinc-50">
-      <header className="border-b bg-white">
-        <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-4">
-          <p className="font-semibold">Espace vendeur</p>
-          <LogoutButton />
-        </div>
-      </header>
-      <Suspense fallback={<div className="mx-auto max-w-6xl px-4 py-10">Chargement...</div>}>
+      <Suspense
+        fallback={
+          <div className="min-h-screen">
+            <header className="border-b bg-white">
+              <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-4">
+                <div className="h-6 w-32 animate-pulse rounded bg-zinc-100" />
+                <div className="size-10 animate-pulse rounded-full bg-zinc-100" />
+              </div>
+            </header>
+          </div>
+        }
+      >
         <SellerContent>{children}</SellerContent>
       </Suspense>
     </main>
@@ -29,6 +34,21 @@ export default async function SellerLayout({
 
 async function SellerContent({ children }: { children: ReactNode }) {
   await io();
-  await requireRole(["vendeur", "admin"]);
-  return children;
+  const { profile, user } = await requireRole(["vendeur", "admin"]);
+
+  return (
+    <>
+      <header className="border-b bg-white">
+        <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3">
+          <p className="font-semibold">Espace vendeur</p>
+          <UserProfileLink
+            displayName={profile.display_name}
+            email={user.email ?? null}
+            role={profile.role}
+          />
+        </div>
+      </header>
+      {children}
+    </>
+  );
 }

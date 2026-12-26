@@ -5,10 +5,27 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { buttonVariants } from "@/components/ui/button";
-import { cn } from "cn";
 import { Badge } from "@/components/ui/badge";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import Link from "next/link";
+import {
+  BadgeCheck,
+  CircleDollarSign,
+  Coins,
+  Download,
+  Filter,
+  ScanLine,
+  Ticket,
+  Users,
+  Wallet,
+} from "lucide-react";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import { requireRole } from "@/lib/auth/guards";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { redirect } from "next/navigation";
@@ -136,6 +153,10 @@ export default async function AdminPage({ searchParams }: AdminPageProps) {
   const entryRate = soldCount > 0
     ? Math.round((usedCount / soldCount) * 100)
     : 0;
+  const ticketCapacity = soldCount + remainingCount;
+  const salesPercentage = ticketCapacity > 0
+    ? Math.round((soldCount / ticketCapacity) * 100)
+    : 0;
 
   const totalUnsettledCash = (sellers ?? []).reduce(
     (total, seller) => total + Number(seller.unsettled_cash ?? 0),
@@ -152,167 +173,319 @@ export default async function AdminPage({ searchParams }: AdminPageProps) {
       0,
     );
 
+  const metrics = [
+    {
+      label: "Chiffre d’affaires",
+      value: `${totalSales.toFixed(2)} USD`,
+      detail: `En ligne : ${onlineSales.toFixed(2)} USD · Cash : ${physicalCashSales.toFixed(2)} USD`,
+      Icon: CircleDollarSign,
+      iconStyle: "bg-amber-100 text-amber-800",
+    },
+    {
+      label: "Billets vendus",
+      value: String(soldCount),
+      detail: `${remainingCount} places restantes`,
+      Icon: Ticket,
+      iconStyle: "bg-sky-100 text-sky-800",
+      progress: true,
+    },
+    {
+      label: "Taux d’entrée",
+      value: `${entryRate}%`,
+      detail: `${usedCount} billet${usedCount > 1 ? "s" : ""} scanné${usedCount > 1 ? "s" : ""}`,
+      Icon: ScanLine,
+      iconStyle: "bg-emerald-100 text-emerald-800",
+    },
+    {
+      label: "Cash à reverser",
+      value: `${totalUnsettledCash.toFixed(2)} USD`,
+      detail: "Montant en attente de reversement",
+      Icon: Wallet,
+      iconStyle: "bg-orange-100 text-orange-800",
+    },
+    {
+      label: "Points disponibles",
+      value: `${availablePoints.toFixed(2)} pts`,
+      detail: "Solde actuel des vendeurs",
+      Icon: Coins,
+      iconStyle: "bg-violet-100 text-violet-800",
+    },
+    {
+      label: "Points payés",
+      value: `${paidPoints.toFixed(2)} pts`,
+      detail: "Total des points déjà versés",
+      Icon: BadgeCheck,
+      iconStyle: "bg-rose-100 text-rose-800",
+    },
+  ];
+
+  const statusLabels: Record<string, string> = {
+    pending: "En attente",
+    valid: "Valide",
+    used: "Utilisé",
+    cancelled: "Annulé",
+    refunded: "Remboursé",
+  };
+
   return (
-    <div className="mx-auto max-w-6xl space-y-6 px-4 py-10">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <p className="text-sm font-medium text-red-700">Pilotage</p>
-          <h1 className="text-3xl font-bold">Tableau de bord</h1>
+    <div className="mx-auto max-w-7xl space-y-6 px-4 py-8 sm:px-6 lg:px-8 lg:py-10">
+      <section className="relative isolate overflow-hidden rounded-[2rem] bg-gradient-to-br from-[#171511] via-[#211814] to-[#5a211a] p-6 text-white shadow-xl shadow-zinc-900/10 sm:p-8">
+        <div
+          aria-hidden="true"
+          className="absolute -right-20 -top-28 size-80 rounded-full border border-white/10 bg-white/[0.04]"
+        />
+        <div
+          aria-hidden="true"
+          className="absolute -bottom-40 right-1/3 size-80 rounded-full bg-amber-400/10 blur-3xl"
+        />
+        <div className="relative flex flex-col gap-6 xl:flex-row xl:items-end xl:justify-between">
+          <div>
+            <p className="inline-flex items-center gap-2 rounded-full border border-amber-200/20 bg-white/[0.06] px-3 py-1.5 text-xs font-bold uppercase tracking-[0.16em] text-amber-200">
+              <span className="size-1.5 rounded-full bg-amber-300" />
+              Pilotage administratif
+            </p>
+            <h1 className="mt-4 text-3xl font-black tracking-[-0.045em] sm:text-4xl">
+              Tableau de bord
+            </h1>
+            <p className="mt-2 max-w-xl text-sm leading-6 text-zinc-300">
+              Suivez les ventes, les entrées et l&apos;activité de vos événements.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Link
+              href="/admin/users"
+              className="inline-flex h-10 items-center gap-2 rounded-xl bg-amber-300 px-4 text-sm font-bold text-zinc-950 shadow-lg shadow-black/10 transition hover:bg-amber-200 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-amber-200"
+            >
+              <Users aria-hidden="true" className="size-4" />
+              Gérer les utilisateurs
+            </Link>
+            <a
+              href="/api/admin/exports/tickets"
+              className="inline-flex h-10 items-center gap-2 rounded-xl border border-white/15 bg-white/[0.06] px-4 text-sm font-semibold text-white transition hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white"
+            >
+              <Download aria-hidden="true" className="size-4" />
+              Export billets
+            </a>
+            <a
+              href="/api/admin/exports/sellers"
+              className="inline-flex h-10 items-center gap-2 rounded-xl border border-white/15 bg-white/[0.06] px-4 text-sm font-semibold text-white transition hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white"
+            >
+              <Download aria-hidden="true" className="size-4" />
+              Export vendeurs
+            </a>
+          </div>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <a
-            href="/admin/users"
-            className={cn(buttonVariants({ variant: "outline" }))}
-          >
-            Gérer les utilisateurs
-          </a>
-          <a
-            href="/api/admin/exports/tickets"
-            className={cn(buttonVariants({ variant: "outline" }))}
-          >
-            Export PDF billets
-          </a>
-          <a
-            href="/api/admin/exports/sellers"
-            className={cn(buttonVariants({ variant: "outline" }))}
-          >
-            Export PDF vendeurs
-          </a>
-        </div>
-      </div>
+      </section>
 
-      <form className="flex flex-wrap gap-3" method="get">
-        <select
-          name="event"
-          defaultValue={eventFilter ?? ""}
-          className="h-9 rounded-lg border border-input bg-transparent px-3 text-sm"
-        >
-          <option value="">Tous les événements</option>
-          {(events ?? []).map((event) => (
-            <option key={event.id} value={event.id}>
-              {event.name}
-            </option>
-          ))}
-        </select>
-        <select
-          name="status"
-          defaultValue={statusFilter ?? ""}
-          className="h-9 rounded-lg border border-input bg-transparent px-3 text-sm"
-        >
-          <option value="">Tous les statuts</option>
-          <option value="pending">Pending</option>
-          <option value="valid">Valid</option>
-          <option value="used">Used</option>
-          <option value="cancelled">Cancelled</option>
-          <option value="refunded">Refunded</option>
-        </select>
-        <button
-          type="submit"
-          className={cn(buttonVariants({ variant: "default" }))}
-        >
-          Filtrer
-        </button>
-      </form>
-
-      <div className="grid gap-4 md:grid-cols-3">
-        <Card>
-          <CardHeader>
-            <CardDescription>Chiffre d&apos;affaires total</CardDescription>
-            <CardTitle>{totalSales.toFixed(2)} USD</CardTitle>
-          </CardHeader>
-          <CardContent className="text-sm text-muted-foreground">
-            En ligne : {onlineSales.toFixed(2)} USD · Cash/physique : {physicalCashSales.toFixed(2)} USD
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader>
-            <CardDescription>Billets vendus / restants</CardDescription>
-            <CardTitle>{soldCount} / {remainingCount}</CardTitle>
-          </CardHeader>
-        </Card>
-        <Card>
-          <CardHeader>
-            <CardDescription>Taux d&apos;entrée</CardDescription>
-            <CardTitle>{entryRate}%</CardTitle>
-          </CardHeader>
-          <CardContent className="text-sm text-muted-foreground">
-            {usedCount} billet(s) scanné(s)
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader>
-            <CardDescription>Cash non reversé</CardDescription>
-            <CardTitle>{totalUnsettledCash.toFixed(2)} USD</CardTitle>
-          </CardHeader>
-        </Card>
-        <Card>
-          <CardHeader>
-            <CardDescription>Points disponibles</CardDescription>
-            <CardTitle>{availablePoints.toFixed(2)} pts</CardTitle>
-          </CardHeader>
-        </Card>
-        <Card>
-          <CardHeader>
-            <CardDescription>Points payés</CardDescription>
-            <CardTitle>{paidPoints.toFixed(2)} pts</CardTitle>
-          </CardHeader>
-        </Card>
-      </div>
-
-      <Card>
-        <CardHeader>
-          <CardDescription>Répartition par catégorie</CardDescription>
-          <CardTitle>Billets vendus et restants</CardTitle>
-        </CardHeader>
-        <CardContent>
-          {tierList.length === 0 ? (
-            <p className="text-sm text-muted-foreground">Aucune catégorie.</p>
-          ) : (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Catégorie</TableHead>
-                  <TableHead>Vendues</TableHead>
-                  <TableHead>Restantes</TableHead>
-                  <TableHead>Quota</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {tierList.map((tier) => (
-                  <TableRow key={tier.id}>
-                    <TableCell>{tier.name}</TableCell>
-                    <TableCell>{tier.sold_count}</TableCell>
-                    <TableCell>
-                      {Math.max(tier.total_quota - tier.sold_count, 0)}
-                    </TableCell>
-                    <TableCell>{tier.total_quota}</TableCell>
-                  </TableRow>
+      <Card className="rounded-2xl border-zinc-200/80 bg-white shadow-sm">
+        <CardContent className="p-4 sm:p-5">
+          <form
+            className="grid gap-4 sm:grid-cols-2 xl:grid-cols-[1fr_1fr_auto]"
+            method="get"
+          >
+            <label className="grid gap-2 text-sm font-semibold text-zinc-700">
+              Événement
+              <select
+                id="event-filter"
+                name="event"
+                defaultValue={eventFilter ?? ""}
+                className="h-11 w-full rounded-xl border border-zinc-200 bg-zinc-50 px-3 text-sm font-normal text-zinc-900 outline-none transition focus:border-amber-500 focus:ring-3 focus:ring-amber-500/15"
+              >
+                <option value="">Tous les événements</option>
+                {(events ?? []).map((event) => (
+                  <option key={event.id} value={event.id}>
+                    {event.name}
+                  </option>
                 ))}
-              </TableBody>
-            </Table>
-          )}
+              </select>
+            </label>
+            <label className="grid gap-2 text-sm font-semibold text-zinc-700">
+              Statut du billet
+              <select
+                id="status-filter"
+                name="status"
+                defaultValue={statusFilter ?? ""}
+                className="h-11 w-full rounded-xl border border-zinc-200 bg-zinc-50 px-3 text-sm font-normal text-zinc-900 outline-none transition focus:border-amber-500 focus:ring-3 focus:ring-amber-500/15"
+              >
+                <option value="">Tous les statuts</option>
+                <option value="pending">En attente</option>
+                <option value="valid">Valide</option>
+                <option value="used">Utilisé</option>
+                <option value="cancelled">Annulé</option>
+                <option value="refunded">Remboursé</option>
+              </select>
+            </label>
+            <button
+              type="submit"
+              className="inline-flex h-11 items-center justify-center gap-2 self-end rounded-xl bg-zinc-950 px-5 text-sm font-semibold text-white transition hover:bg-zinc-800 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-zinc-950"
+            >
+              <Filter aria-hidden="true" className="size-4" />
+              Filtrer
+            </button>
+          </form>
         </CardContent>
       </Card>
 
-      <Card>
-        <CardHeader>
-          <CardDescription>Gestion opérationnelle</CardDescription>
-          <CardTitle>Billets</CardTitle>
+      <section
+        aria-label="Indicateurs de l’activité"
+        className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3"
+      >
+        {metrics.map(({ Icon, iconStyle, label, value, detail, progress }) => (
+          <article
+            key={label}
+            className="rounded-2xl border border-zinc-200/80 bg-white p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <p className="pt-1 text-sm font-semibold text-zinc-600">{label}</p>
+              <span
+                className={`flex size-11 shrink-0 items-center justify-center rounded-2xl ${iconStyle}`}
+              >
+                <Icon aria-hidden="true" className="size-5" />
+              </span>
+            </div>
+            <p className="mt-3 text-3xl font-black tracking-tight text-zinc-950">
+              {value}
+            </p>
+            {progress ? (
+              <div className="mt-3">
+                <div className="flex items-center justify-between gap-3 text-xs text-zinc-500">
+                  <span>{detail}</span>
+                  <span className="font-bold text-zinc-700">
+                    {salesPercentage}%
+                  </span>
+                </div>
+                <div
+                  className="mt-2 h-2 overflow-hidden rounded-full bg-zinc-100"
+                  role="progressbar"
+                  aria-label="Progression des billets vendus"
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={salesPercentage}
+                  aria-valuetext={`${salesPercentage}% des billets vendus`}
+                >
+                  <div
+                    className="h-full rounded-full bg-gradient-to-r from-amber-400 to-red-600 transition-[width]"
+                    style={{ width: `${salesPercentage}%` }}
+                  />
+                </div>
+              </div>
+            ) : (
+              <p className="mt-2 min-h-10 text-sm leading-5 text-zinc-500">
+                {detail}
+              </p>
+            )}
+          </article>
+        ))}
+      </section>
+
+      <Card className="overflow-hidden rounded-3xl border-zinc-200/80 bg-white shadow-sm">
+        <CardHeader className="border-b border-zinc-100 px-5 py-5 sm:px-6">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <CardDescription>Inventaire des billets</CardDescription>
+              <CardTitle className="mt-1 text-xl font-bold">
+                Répartition par catégorie
+              </CardTitle>
+            </div>
+            <Badge variant="outline">
+              {tierList.length} catégorie{tierList.length > 1 ? "s" : ""}
+            </Badge>
+          </div>
         </CardHeader>
-        <CardContent>
-          {ticketList.length === 0 ? (
-            <p className="text-sm text-muted-foreground">Aucun billet trouvé.</p>
+        <CardContent className="p-0">
+          {tierList.length === 0 ? (
+            <p className="p-6 text-sm text-zinc-500">
+              Aucune catégorie pour les filtres sélectionnés.
+            </p>
           ) : (
             <div className="overflow-x-auto">
               <Table>
                 <TableHeader>
-                  <TableRow>
-                    <TableHead>Code</TableHead>
+                  <TableRow className="bg-zinc-50/80 hover:bg-zinc-50/80">
+                    <TableHead className="pl-6">Catégorie</TableHead>
+                    <TableHead>Vendus</TableHead>
+                    <TableHead>Restantes</TableHead>
+                    <TableHead className="pr-6">Quota</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {tierList.map((tier) => {
+                    const quota = Number(tier.total_quota);
+                    const sold = Number(tier.sold_count);
+                    const remaining = Math.max(quota - sold, 0);
+                    const percentage = quota > 0
+                      ? Math.min(Math.round((sold / quota) * 100), 100)
+                      : 0;
+
+                    return (
+                      <TableRow key={tier.id} className="hover:bg-amber-50/40">
+                        <TableCell className="pl-6 font-semibold text-zinc-800">
+                          {tier.name}
+                        </TableCell>
+                        <TableCell className="min-w-44">
+                          <div className="flex items-center gap-3">
+                            <span className="min-w-6 font-semibold text-zinc-800">
+                              {sold}
+                            </span>
+                            <div
+                              className="h-1.5 min-w-16 flex-1 overflow-hidden rounded-full bg-zinc-100"
+                              role="progressbar"
+                              aria-label={`Billets vendus pour ${tier.name}`}
+                              aria-valuemin={0}
+                              aria-valuemax={quota}
+                              aria-valuenow={sold}
+                            >
+                              <div
+                                className="h-full rounded-full bg-amber-500"
+                                style={{ width: `${percentage}%` }}
+                              />
+                            </div>
+                          </div>
+                        </TableCell>
+                        <TableCell>{remaining}</TableCell>
+                        <TableCell className="pr-6 font-medium">
+                          {quota}
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+              </Table>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      <Card className="overflow-hidden rounded-3xl border-zinc-200/80 bg-white shadow-sm">
+        <CardHeader className="border-b border-zinc-100 px-5 py-5 sm:px-6">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <CardDescription>Suivi des réservations</CardDescription>
+              <CardTitle className="mt-1 text-xl font-bold">
+                Billets récents
+              </CardTitle>
+            </div>
+            <Badge variant="outline">
+              {ticketList.length} billet{ticketList.length > 1 ? "s" : ""}
+            </Badge>
+          </div>
+        </CardHeader>
+        <CardContent className="p-0">
+          {ticketList.length === 0 ? (
+            <p className="p-6 text-sm text-zinc-500">
+              Aucun billet trouvé pour les filtres sélectionnés.
+            </p>
+          ) : (
+            <div className="overflow-x-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow className="bg-zinc-50/80 hover:bg-zinc-50/80">
+                    <TableHead className="pl-6">Code</TableHead>
                     <TableHead>Événement</TableHead>
                     <TableHead>Catégorie</TableHead>
                     <TableHead>Acheteur</TableHead>
                     <TableHead>Statut</TableHead>
-                    <TableHead>Action</TableHead>
+                    <TableHead className="pr-6">Action</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -328,11 +501,13 @@ export default async function AdminPage({ searchParams }: AdminPageProps) {
                     );
 
                     return (
-                      <TableRow key={ticket.id}>
-                        <TableCell className="font-mono">
+                      <TableRow key={ticket.id} className="hover:bg-amber-50/40">
+                        <TableCell className="whitespace-nowrap pl-6 font-mono text-xs font-semibold text-zinc-700">
                           {ticket.ticket_code}
                         </TableCell>
-                        <TableCell>{event?.name ?? "-"}</TableCell>
+                        <TableCell className="font-medium text-zinc-800">
+                          {event?.name ?? "-"}
+                        </TableCell>
                         <TableCell>{tier?.name ?? "-"}</TableCell>
                         <TableCell>{ticket.buyer_name ?? "-"}</TableCell>
                         <TableCell>
@@ -347,23 +522,23 @@ export default async function AdminPage({ searchParams }: AdminPageProps) {
                                     : "destructive"
                             }
                           >
-                            {ticket.status}
+                            {statusLabels[ticket.status] ?? ticket.status}
                           </Badge>
                         </TableCell>
-                        <TableCell>
+                        <TableCell className="pr-6">
                           {canChange ? (
-                            <details>
-                              <summary className="cursor-pointer text-sm">
-                                Modifier
+                            <details className="relative">
+                              <summary className="inline-flex cursor-pointer list-none rounded-lg border border-zinc-200 px-3 py-1.5 text-xs font-semibold text-zinc-700 transition hover:bg-zinc-50">
+                                Gérer
                               </summary>
                               <form
                                 action={cancelOrRefundTicket}
-                                className="mt-2 grid min-w-56 gap-2"
+                                className="absolute right-0 z-20 mt-2 grid min-w-56 gap-2 rounded-xl border border-zinc-200 bg-white p-3 shadow-xl"
                               >
                                 <input type="hidden" name="ticket_id" value={ticket.id} />
                                 <select
                                   name="action"
-                                  className="h-8 rounded-lg border px-2 text-sm"
+                                  className="h-9 rounded-lg border border-zinc-200 bg-white px-2 text-sm"
                                   defaultValue="cancelled"
                                 >
                                   <option value="cancelled">Annuler</option>
@@ -373,20 +548,18 @@ export default async function AdminPage({ searchParams }: AdminPageProps) {
                                   name="reason"
                                   required
                                   placeholder="Motif obligatoire"
-                                  className="h-8 rounded-lg border px-2 text-sm"
+                                  className="h-9 rounded-lg border border-zinc-200 px-3 text-sm"
                                 />
                                 <button
                                   type="submit"
-                                  className={cn(
-                                    buttonVariants({ size: "sm", variant: "destructive" }),
-                                  )}
+                                  className="h-9 rounded-lg bg-red-700 px-3 text-sm font-semibold text-white transition hover:bg-red-800"
                                 >
                                   Confirmer
                                 </button>
                               </form>
                             </details>
                           ) : (
-                            "-"
+                            <span className="text-zinc-400">—</span>
                           )}
                         </TableCell>
                       </TableRow>

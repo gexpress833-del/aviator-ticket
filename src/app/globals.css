@@ -129,6 +129,191 @@
   }
 }
 
+@keyframes festival-ticket-drift {
+  from {
+    transform: translate3d(-8px, 8px, 0) scale(0.94);
+  }
+  to {
+    transform: translate3d(18px, -16px, 0) scale(1.12);
+  }
+}
+
+@keyframes festival-ticket-sheen {
+  0%,
+  100% {
+    opacity: 0.06;
+    transform: scale(0.98);
+  }
+  50% {
+    opacity: 0.36;
+    transform: scale(1.04);
+  }
+}
+
+@keyframes festival-ticket-halo {
+  0%,
+  100% {
+    opacity: 0.45;
+    transform: scale(0.98);
+  }
+  50% {
+    opacity: 0.9;
+    transform: scale(1.03);
+  }
+}
+
+@keyframes festival-ticket-neon {
+  0%,
+  100% {
+    border-color: rgba(255, 255, 255, 0.32);
+    box-shadow:
+      0 24px 60px -20px rgba(0, 0, 0, 0.48),
+      0 0 20px rgba(255, 190, 55, 0.4),
+      inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  }
+  50% {
+    border-color: rgba(255, 255, 255, 0.72);
+    box-shadow:
+      0 24px 60px -20px rgba(0, 0, 0, 0.48),
+      0 0 38px rgba(255, 150, 25, 0.72),
+      0 0 68px rgba(255, 55, 24, 0.32),
+      inset 0 1px 0 rgba(255, 255, 255, 0.58);
+  }
+}
+
+.festival-ticket-card {
+  animation: festival-ticket-neon 5.2s ease-in-out infinite;
+}
+
+.festival-ticket-halo {
+  animation: festival-ticket-halo 5.2s ease-in-out infinite;
+}
+
+@keyframes festival-ticket-logo-float {
+  0%,
+  100% {
+    transform: translateY(0) scale(1);
+  }
+  50% {
+    transform: translateY(-8px) scale(1.025);
+  }
+}
+
+@keyframes festival-ticket-wave {
+  0% {
+    opacity: 0.48;
+    transform: scale(0.96);
+  }
+  55% {
+    opacity: 0.28;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(4.6);
+  }
+}
+
+@keyframes festival-ticket-note-vibrate {
+  0%,
+  70%,
+  100% {
+    transform: translate3d(0, 0, 0) rotate(0);
+  }
+  76% {
+    transform: translate3d(-0.5px, 0, 0) rotate(-1.3deg);
+  }
+  82% {
+    transform: translate3d(0.5px, 0, 0) rotate(1.3deg);
+  }
+  88% {
+    transform: translate3d(-0.3px, 0, 0) rotate(-0.7deg);
+  }
+}
+
+.festival-ticket-logo {
+  animation: festival-ticket-logo-float 5.2s ease-in-out infinite;
+}
+
+.festival-ticket-wave {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  border: 1px solid rgba(255, 255, 255, 0.78);
+  border-radius: 9999px;
+  box-shadow:
+    0 0 12px rgba(255, 255, 255, 0.4),
+    0 0 26px rgba(255, 214, 120, 0.24);
+  pointer-events: none;
+  animation: festival-ticket-wave 6s cubic-bezier(0.42, 0, 0.58, 1) infinite;
+}
+
+.festival-ticket-wave-delayed {
+  animation-delay: 2s;
+}
+
+.festival-ticket-wave-delayed-more {
+  animation-delay: 4s;
+}
+
+.festival-ticket-note {
+  transform-origin: center;
+  animation: festival-ticket-note-vibrate 3.2s ease-in-out infinite;
+}
+
+.festival-ticket-ambient {
+  position: absolute;
+  z-index: 0;
+  width: 17rem;
+  height: 17rem;
+  border-radius: 9999px;
+  filter: blur(42px);
+  mix-blend-mode: screen;
+  opacity: 0.48;
+  pointer-events: none;
+  animation: festival-ticket-drift 9s ease-in-out infinite alternate;
+}
+
+.festival-ticket-ambient-gold {
+  top: 18%;
+  left: -5rem;
+  background: rgba(255, 255, 210, 0.75);
+}
+
+.festival-ticket-ambient-coral {
+  right: -5rem;
+  bottom: 2%;
+  background: rgba(255, 74, 42, 0.7);
+  animation-delay: -4s;
+  animation-duration: 11s;
+}
+
+.festival-ticket-sheen {
+  position: absolute;
+  z-index: 0;
+  inset: 0;
+  background: radial-gradient(
+    ellipse at 50% 45%,
+    rgba(255, 255, 255, 0.34),
+    transparent 68%
+  );
+  filter: blur(10px);
+  opacity: 0.06;
+  pointer-events: none;
+  animation: festival-ticket-sheen 5.2s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .festival-ticket-ambient,
+  .festival-ticket-sheen,
+  .festival-ticket-halo,
+  .festival-ticket-card,
+  .festival-ticket-logo,
+  .festival-ticket-wave,
+  .festival-ticket-note {
+    animation: none;
+  }
+}
+
 @media print {
   body {
     background: white !important;

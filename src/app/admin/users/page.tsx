@@ -55,21 +55,58 @@ export default async function UsersAdminPage() {
       user.email ?? "",
     ]),
   );
+  const activeProfileCount = (profiles ?? []).filter(
+    (profile) => profile.is_active,
+  ).length;
+  const roleLabels: Record<string, string> = {
+    admin: "Administrateur",
+    vendeur: "Vendeur",
+    verificateur: "Vérificateur",
+  };
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6 px-4 py-10">
-      <div>
-        <p className="text-sm font-medium text-red-700">Administration</p>
-        <h1 className="mt-1 text-3xl font-bold">Gestion des utilisateurs</h1>
-      </div>
+    <div className="mx-auto max-w-7xl space-y-8 px-4 py-8 sm:px-6 lg:px-8 lg:py-10">
+      <section className="relative isolate overflow-hidden rounded-[2rem] bg-gradient-to-br from-[#171511] via-[#211814] to-[#5a211a] p-6 text-white shadow-xl shadow-zinc-900/10 sm:p-8">
+        <div
+          aria-hidden="true"
+          className="absolute -right-20 -top-28 size-80 rounded-full border border-white/10 bg-white/[0.04]"
+        />
+        <div className="relative flex flex-wrap items-end justify-between gap-5">
+          <div>
+            <p className="inline-flex items-center gap-2 rounded-full border border-amber-200/20 bg-white/[0.06] px-3 py-1.5 text-xs font-bold uppercase tracking-[0.16em] text-amber-200">
+              Comptes et accès
+            </p>
+            <h1 className="mt-4 text-3xl font-black tracking-[-0.045em] sm:text-4xl">
+              Gestion des utilisateurs
+            </h1>
+            <p className="mt-2 max-w-xl text-sm leading-6 text-zinc-300">
+              Créez les comptes de l&apos;équipe, gérez les rôles et définissez
+              les limites de caisse.
+            </p>
+          </div>
+          <div className="flex gap-2">
+            <span className="rounded-xl border border-white/15 bg-white/[0.06] px-4 py-3 text-sm font-semibold">
+              {(profiles ?? []).length} comptes
+            </span>
+            <span className="rounded-xl border border-emerald-200/20 bg-emerald-400/10 px-4 py-3 text-sm font-semibold text-emerald-100">
+              {activeProfileCount} actifs
+            </span>
+          </div>
+        </div>
+      </section>
 
-      <Card>
-        <CardHeader>
-          <CardDescription>Créer un compte sécurisé</CardDescription>
-          <CardTitle>Nouveau utilisateur</CardTitle>
+      <Card className="rounded-3xl border-zinc-200/80 bg-white shadow-sm">
+        <CardHeader className="border-b border-zinc-100 px-5 py-5 sm:px-6">
+          <CardDescription>Ajouter un membre à l&apos;équipe</CardDescription>
+          <CardTitle className="mt-1 text-xl font-bold">
+            Créer un compte
+          </CardTitle>
         </CardHeader>
-        <CardContent>
-          <form action={createManagedUser} className="grid gap-4 md:grid-cols-2">
+        <CardContent className="p-5 sm:p-6">
+          <form
+            action={createManagedUser}
+            className="grid gap-4 md:grid-cols-2"
+          >
             <div className="grid gap-2">
               <Label htmlFor="managed-email">Email</Label>
               <Input
@@ -77,6 +114,7 @@ export default async function UsersAdminPage() {
                 name="email"
                 type="email"
                 autoComplete="email"
+                className="h-11 rounded-xl border-zinc-200 bg-zinc-50"
                 required
               />
             </div>
@@ -90,6 +128,7 @@ export default async function UsersAdminPage() {
                 type="password"
                 autoComplete="new-password"
                 minLength={8}
+                className="h-11 rounded-xl border-zinc-200 bg-zinc-50"
                 required
               />
             </div>
@@ -99,6 +138,7 @@ export default async function UsersAdminPage() {
                 id="managed-name"
                 name="display_name"
                 autoComplete="name"
+                className="h-11 rounded-xl border-zinc-200 bg-zinc-50"
               />
             </div>
             <div className="grid gap-2">
@@ -108,6 +148,7 @@ export default async function UsersAdminPage() {
                 name="phone"
                 type="tel"
                 autoComplete="tel"
+                className="h-11 rounded-xl border-zinc-200 bg-zinc-50"
               />
             </div>
             <div className="grid gap-2">
@@ -116,7 +157,7 @@ export default async function UsersAdminPage() {
                 id="managed-role"
                 name="role"
                 defaultValue="vendeur"
-                className="h-9 rounded-lg border border-input bg-transparent px-2.5 text-sm"
+                className="h-11 rounded-xl border border-zinc-200 bg-zinc-50 px-3 text-sm"
               >
                 <option value="vendeur">Vendeur</option>
                 <option value="verificateur">Vérificateur</option>
@@ -132,6 +173,7 @@ export default async function UsersAdminPage() {
                 min="0"
                 step="0.01"
                 defaultValue="100"
+                className="h-11 rounded-xl border-zinc-200 bg-zinc-50"
               />
             </div>
             <label className="flex items-center gap-2 md:col-span-2">
@@ -140,23 +182,30 @@ export default async function UsersAdminPage() {
                 name="is_active"
                 value="true"
                 defaultChecked
-                className="size-4"
+                className="size-4 accent-amber-500"
               />
               Compte actif
             </label>
             <div className="md:col-span-2">
-              <Button type="submit">Créer le compte</Button>
+              <Button
+                type="submit"
+                className="h-11 rounded-xl bg-zinc-950 px-5 text-white hover:bg-zinc-800"
+              >
+                Créer le compte
+              </Button>
             </div>
           </form>
         </CardContent>
       </Card>
 
-      <Card>
-        <CardHeader>
+      <Card className="rounded-3xl border-zinc-200/80 bg-white shadow-sm">
+        <CardHeader className="border-b border-zinc-100 px-5 py-5 sm:px-6">
           <CardDescription>Politique globale cash</CardDescription>
-          <CardTitle>Limites par défaut des vendeurs</CardTitle>
+          <CardTitle className="mt-1 text-xl font-bold">
+            Limites par défaut des vendeurs
+          </CardTitle>
         </CardHeader>
-        <CardContent>
+        <CardContent className="p-5 sm:p-6">
           <form
             action={setGlobalSellerCashPolicy}
             className="grid gap-4 md:grid-cols-3"
@@ -171,6 +220,7 @@ export default async function UsersAdminPage() {
                 defaultValue={Number(
                   cashPolicy?.default_max_unsettled_cash ?? 100,
                 )}
+                className="h-11 rounded-xl border-zinc-200 bg-zinc-50"
                 required
               />
             </div>
@@ -184,6 +234,7 @@ export default async function UsersAdminPage() {
                 defaultValue={Number(
                   cashPolicy?.default_cash_ticket_limit ?? 10,
                 )}
+                className="h-11 rounded-xl border-zinc-200 bg-zinc-50"
                 required
               />
             </div>
@@ -192,12 +243,16 @@ export default async function UsersAdminPage() {
                 type="checkbox"
                 name="apply_to_existing"
                 value="true"
-                className="size-4"
+                className="size-4 accent-amber-500"
               />
               Appliquer aux vendeurs existants
             </label>
             <div className="md:col-span-3">
-              <Button type="submit" variant="outline">
+              <Button
+                type="submit"
+                variant="outline"
+                className="h-10 rounded-xl px-4"
+              >
                 Enregistrer la politique globale
               </Button>
             </div>
@@ -205,38 +260,53 @@ export default async function UsersAdminPage() {
         </CardContent>
       </Card>
 
-      <Card>
-        <CardHeader>
+      <Card className="overflow-hidden rounded-3xl border-zinc-200/80 bg-white shadow-sm">
+        <CardHeader className="border-b border-zinc-100 px-5 py-5 sm:px-6">
           <CardDescription>Comptes configurés</CardDescription>
-          <CardTitle>Utilisateurs</CardTitle>
+          <CardTitle className="mt-1 text-xl font-bold">
+            Membres de l&apos;équipe
+          </CardTitle>
         </CardHeader>
-        <CardContent>
+        <CardContent className="p-5 sm:p-6">
           {(profiles ?? []).length === 0 ? (
-            <p className="text-sm text-muted-foreground">
+            <p className="rounded-xl bg-zinc-50 px-4 py-3 text-sm text-zinc-500">
               Aucun utilisateur configuré.
             </p>
           ) : (
             <div className="space-y-4">
               {(profiles ?? []).map((profile) => (
-                <div key={profile.id} className="rounded-xl border p-4">
+                <div
+                  key={profile.id}
+                  className="rounded-2xl border border-zinc-200 bg-white p-4 shadow-sm sm:p-5"
+                >
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
-                      <p className="font-semibold">
+                      <p className="text-base font-bold text-zinc-900">
                         {profile.display_name || "Utilisateur sans nom"}
                       </p>
-                      <p className="mt-1 text-sm text-muted-foreground">
+                      <p className="mt-1 text-sm text-zinc-500">
                         {authEmailById.get(profile.id) || "-"}
                       </p>
                       {profile.phone ? (
-                        <p className="text-sm text-muted-foreground">
+                        <p className="text-sm text-zinc-500">
                           {profile.phone}
                         </p>
                       ) : null}
                     </div>
                     <div className="flex flex-wrap gap-2">
-                      <Badge variant="secondary">{profile.role}</Badge>
+                      <Badge
+                        variant="secondary"
+                        className="rounded-full px-3 py-1"
+                      >
+                        {roleLabels[profile.role] ?? profile.role}
+                      </Badge>
                       <Badge
                         variant={profile.is_active ? "default" : "outline"}
+                        className={
+                          profile.is_active
+                            ? "rounded-full bg-emerald-700 px-3 py-1"
+                            : "rounded-full px-3 py-1"
+                        }
                       >
                         {profile.is_active ? "Actif" : "Inactif"}
                       </Badge>
@@ -244,22 +314,28 @@ export default async function UsersAdminPage() {
                   </div>
 
                   <div className="mt-4 grid gap-3 sm:grid-cols-3">
-                    <p className="text-sm text-muted-foreground">
-                      Points :{" "}
-                      <strong className="text-foreground">
+                    <p className="rounded-xl bg-zinc-50 p-3 text-xs font-medium text-zinc-500">
+                      Points disponibles
+                      <strong className="mt-1 block text-sm font-bold text-zinc-900">
                         {Number(profile.points_balance ?? 0).toFixed(2)}
                       </strong>
                     </p>
-                    <p className="text-sm text-muted-foreground">
-                      Plafond cash :{" "}
-                      <strong className="text-foreground">
+                    <p className="rounded-xl bg-zinc-50 p-3 text-xs font-medium text-zinc-500">
+                      Plafond cash
+                      <strong className="mt-1 block text-sm font-bold text-zinc-900">
                         {Number(profile.max_unsettled_cash ?? 0).toFixed(2)} USD
+                      </strong>
+                    </p>
+                    <p className="rounded-xl bg-zinc-50 p-3 text-xs font-medium text-zinc-500">
+                      Billets cash en attente max.
+                      <strong className="mt-1 block text-sm font-bold text-zinc-900">
+                        {Number(profile.cash_ticket_limit ?? 10)}
                       </strong>
                     </p>
                   </div>
 
-                  <details className="mt-4 rounded-lg border p-3">
-                    <summary className="cursor-pointer text-sm font-medium">
+                  <details className="mt-4 rounded-2xl border border-zinc-200 bg-zinc-50/70 p-4">
+                    <summary className="cursor-pointer text-sm font-semibold text-zinc-800">
                       Modifier le rôle et les limites
                     </summary>
                     <form
@@ -272,7 +348,7 @@ export default async function UsersAdminPage() {
                         <select
                           name="role"
                           defaultValue={profile.role}
-                          className="h-9 rounded-lg border border-input bg-transparent px-2.5 text-sm"
+                          className="h-11 rounded-xl border border-zinc-200 bg-white px-3 text-sm"
                         >
                           <option value="vendeur">Vendeur</option>
                           <option value="verificateur">Vérificateur</option>
@@ -289,6 +365,7 @@ export default async function UsersAdminPage() {
                           defaultValue={Number(
                             profile.max_unsettled_cash ?? 0,
                           )}
+                          className="h-11 rounded-xl border-zinc-200 bg-white"
                         />
                       </div>
                       <div className="grid gap-2">
@@ -301,10 +378,15 @@ export default async function UsersAdminPage() {
                           defaultValue={Number(
                             profile.cash_ticket_limit ?? 10,
                           )}
+                          className="h-11 rounded-xl border-zinc-200 bg-white"
                         />
                       </div>
                       <div className="md:col-span-3">
-                        <Button type="submit" variant="outline">
+                        <Button
+                          type="submit"
+                          variant="outline"
+                          className="h-10 rounded-xl px-4"
+                        >
                           Mettre à jour le rôle
                         </Button>
                       </div>
@@ -322,7 +404,7 @@ export default async function UsersAdminPage() {
                       <Button
                         type="submit"
                         variant={profile.is_active ? "outline" : "default"}
-                        className="w-full"
+                        className="h-11 w-full rounded-xl"
                       >
                         {profile.is_active
                           ? "Désactiver le compte"
@@ -330,8 +412,8 @@ export default async function UsersAdminPage() {
                       </Button>
                     </form>
 
-                    <details className="rounded-lg border p-3">
-                      <summary className="cursor-pointer text-sm font-medium">
+                    <details className="rounded-2xl border border-zinc-200 bg-zinc-50/70 p-4">
+                      <summary className="cursor-pointer text-sm font-semibold text-zinc-800">
                         Réinitialiser le mot de passe
                       </summary>
                       <form
@@ -344,9 +426,14 @@ export default async function UsersAdminPage() {
                           type="password"
                           minLength={8}
                           placeholder="Nouveau mot de passe"
+                          className="h-11 rounded-xl border-zinc-200 bg-white"
                           required
                         />
-                        <Button type="submit" variant="outline">
+                        <Button
+                          type="submit"
+                          variant="outline"
+                          className="h-10 rounded-xl px-4"
+                        >
                           Réinitialiser
                         </Button>
                       </form>
