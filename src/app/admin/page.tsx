@@ -16,7 +16,6 @@ import {
   ScanLine,
   Ticket,
   Users,
-  Wallet,
 } from "lucide-react";
 import {
   Table,
@@ -31,31 +30,94 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 
-async function cancelOrRefundTicket(formData: FormData) {
+async function cancelTicket(formData: FormData) {
   "use server";
 
-  await requireRole(["admin"]);
-  const admin = createAdminClient();
+  const { supabase } = await requireRole(["admin"]);
   const ticketId = String(formData.get("ticket_id") ?? "");
-  const action = String(formData.get("action") ?? "");
   const reason = String(formData.get("reason") ?? "").trim();
 
-  if (!ticketId || !["cancelled", "refunded"].includes(action)) {
-    throw new Error("Action ou billet invalide.");
+  if (!ticketId) {
+    throw new Error("Billet invalide.");
   }
 
   if (!reason) {
     throw new Error("Un motif est obligatoire.");
   }
 
-  const { error } = await admin.rpc("admin_cancel_or_refund_ticket", {
+  const { error } = await supabase.rpc("admin_cancel_ticket", {
     p_ticket_id: ticketId,
-    p_action: action,
     p_reason: reason,
   });
 
   if (error) {
-    throw new Error(`Impossible de modifier le billet : ${error.message}`);
+    throw new Error(`Impossible d'annuler le billet : ${error.message}`);
+  }
+
+  revalidatePath("/admin");
+  redirect("/admin");
+}
+
+async function resolveRefundRequest(formData: FormData) {
+  "use server";
+
+  const { supabase } = await requireRole(["admin"]);
+  const requestId = String(formData.get("request_id") ?? "");
+  const action = String(formData.get("action") ?? "");
+  const reason = String(formData.get("reason") ?? "").trim();
+
+  if (!requestId || !["approved", "rejected"].includes(action) || !reason) {
+    throw new Error("Décision, demande et motif de remboursement requis.");
+  }
+
+  const { error } = await supabase.rpc(
+    "admin_resolve_ticket_refund_request",
+    {
+      p_request_id: requestId,
+      p_action: action,
+      p_reason: reason,
+    },
+  );
+
+  if (error) {
+    throw new Error(`Impossible de traiter la demande : ${error.message}`);
+  }
+
+  revalidatePath("/admin");
+  redirect("/admin");
+}
+
+async function confirmManualRefund(formData: FormData) {
+  "use server";
+
+  const { supabase } = await requireRole(["admin"]);
+  const requestId = String(formData.get("request_id") ?? "");
+  const providerReference = String(
+    formData.get("provider_reference") ?? "",
+  ).trim();
+  const evidence = String(formData.get("evidence") ?? "").trim();
+
+  if (
+    !requestId
+    || !providerReference
+    || providerReference.length > 120
+    || !evidence
+    || evidence.length > 2000
+  ) {
+    throw new Error("Référence et preuve du remboursement manuel requises.");
+  }
+
+  const { error } = await supabase.rpc(
+    "admin_confirm_manual_ticket_refund",
+    {
+      p_request_id: requestId,
+      p_provider_reference: providerReference,
+      p_evidence: evidence,
+    },
+  );
+
+  if (error) {
+    throw new Error(`Impossible d'enregistrer le remboursement : ${error.message}`);
   }
 
   revalidatePath("/admin");
@@ -78,6 +140,36 @@ export default async function AdminPage({ searchParams }: AdminPageProps) {
     .from("events")
     .select("id, name")
     .order("starts_at", { ascending: true, nullsFirst: false });
+
+  const { data: lateSuccesses, error: lateSuccessesError } = await admin
+    .from("payment_attempts")
+    .select(
+      "reference, order_number, late_success_provider_reference, late_success_at, amount_usd, currency, status, buyer_name, ticket_id",
+    )
+    .not("late_success_at", "is", null)
+    .order("late_success_at", { ascending: false })
+    .limit(20);
+
+  if (lateSuccessesError) {
+    throw new Error(
+      `Impossible de charger les paiements à réconcilier : ${lateSuccessesError.message}`,
+    );
+  }
+
+  const { data: refundRequests, error: refundRequestsError } = await admin
+    .from("ticket_refund_requests")
+    .select(
+      "id, ticket_id, payment_attempt_id, status, reason, created_at, tickets(ticket_code, buyer_name), payment_attempts(reference, amount_usd, currency)",
+    )
+    .in("status", ["requested", "approved"])
+    .order("created_at", { ascending: false })
+    .limit(30);
+
+  if (refundRequestsError) {
+    throw new Error(
+      `Impossible de charger les demandes de remboursement : ${refundRequestsError.message}`,
+    );
+  }
 
   let ticketsQuery = admin
     .from("tickets")
@@ -110,7 +202,7 @@ export default async function AdminPage({ searchParams }: AdminPageProps) {
 
   const { data: sellers } = await admin
     .from("profiles")
-    .select("points_balance, unsettled_cash")
+    .select("points_balance, points_debt")
     .eq("role", "vendeur");
 
   const { data: pointRows } = await admin
@@ -138,7 +230,7 @@ export default async function AdminPage({ searchParams }: AdminPageProps) {
         : ticket.ticket_tiers;
       return total + Number(tier?.price_usd ?? 0);
     }, 0);
-  const physicalCashSales = totalSales - onlineSales;
+  const sellerChannelSales = totalSales - onlineSales;
 
   const soldCount = ticketList.filter(
     (ticket) => !["cancelled", "refunded"].includes(ticket.status),
@@ -158,12 +250,12 @@ export default async function AdminPage({ searchParams }: AdminPageProps) {
     ? Math.round((soldCount / ticketCapacity) * 100)
     : 0;
 
-  const totalUnsettledCash = (sellers ?? []).reduce(
-    (total, seller) => total + Number(seller.unsettled_cash ?? 0),
-    0,
-  );
   const availablePoints = (sellers ?? []).reduce(
     (total, seller) => total + Number(seller.points_balance ?? 0),
+    0,
+  );
+  const pointsDebt = (sellers ?? []).reduce(
+    (total, seller) => total + Number(seller.points_debt ?? 0),
     0,
   );
   const paidPoints = (pointRows ?? [])
@@ -177,7 +269,7 @@ export default async function AdminPage({ searchParams }: AdminPageProps) {
     {
       label: "Chiffre d’affaires",
       value: `${totalSales.toFixed(2)} USD`,
-      detail: `En ligne : ${onlineSales.toFixed(2)} USD · Cash : ${physicalCashSales.toFixed(2)} USD`,
+      detail: `En ligne : ${onlineSales.toFixed(2)} USD · Vendeurs : ${sellerChannelSales.toFixed(2)} USD`,
       Icon: CircleDollarSign,
       iconStyle: "bg-amber-100 text-amber-800",
     },
@@ -197,18 +289,18 @@ export default async function AdminPage({ searchParams }: AdminPageProps) {
       iconStyle: "bg-emerald-100 text-emerald-800",
     },
     {
-      label: "Cash à reverser",
-      value: `${totalUnsettledCash.toFixed(2)} USD`,
-      detail: "Montant en attente de reversement",
-      Icon: Wallet,
-      iconStyle: "bg-orange-100 text-orange-800",
-    },
-    {
       label: "Points disponibles",
       value: `${availablePoints.toFixed(2)} pts`,
       detail: "Solde actuel des vendeurs",
       Icon: Coins,
       iconStyle: "bg-violet-100 text-violet-800",
+    },
+    {
+      label: "Dette de points",
+      value: `${pointsDebt.toFixed(2)} pts`,
+      detail: "Compensation due après les annulations",
+      Icon: Coins,
+      iconStyle: "bg-red-100 text-red-800",
     },
     {
       label: "Points payés",
@@ -224,7 +316,7 @@ export default async function AdminPage({ searchParams }: AdminPageProps) {
     valid: "Valide",
     used: "Utilisé",
     cancelled: "Annulé",
-    refunded: "Remboursé",
+    refunded: "Remboursement confirmé",
   };
 
   return (
@@ -325,6 +417,180 @@ export default async function AdminPage({ searchParams }: AdminPageProps) {
           </form>
         </CardContent>
       </Card>
+
+      {lateSuccesses && lateSuccesses.length > 0 ? (
+        <Card className="rounded-2xl border-amber-300 bg-amber-50/70">
+          <CardHeader>
+            <CardDescription className="text-amber-900">
+              Action administrative requise
+            </CardDescription>
+            <CardTitle className="text-amber-950">
+              Paiements confirmés après clôture
+            </CardTitle>
+            <p className="text-sm leading-6 text-amber-900">
+              Un succès est arrivé après expiration, échec ou annulation.
+              Aucun billet n&apos;a été activé. Vérifiez le stock avant toute
+              réactivation ou traitez le remboursement manuellement.
+            </p>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {lateSuccesses.map((payment) => (
+              <div
+                key={`${payment.reference}-${payment.late_success_at}`}
+                className="grid gap-2 rounded-xl border border-amber-200 bg-white p-4 text-sm sm:grid-cols-2"
+              >
+                <p>
+                  <span className="text-muted-foreground">Client :</span>{" "}
+                  {payment.buyer_name ?? "Non renseigné"}
+                </p>
+                <p>
+                  <span className="text-muted-foreground">État réservé :</span>{" "}
+                  {statusLabels[payment.status] ?? payment.status}
+                </p>
+                <p className="font-mono text-xs">
+                  Référence : {payment.reference}
+                </p>
+                <p className="font-mono text-xs">
+                  Transaction tardive :{" "}
+                  {payment.late_success_provider_reference}
+                </p>
+                <p>
+                  Montant : {Number(payment.amount_usd).toFixed(2)}{" "}
+                  {payment.currency}
+                </p>
+                <p>
+                  Reçue le :{" "}
+                  {new Date(payment.late_success_at).toLocaleString("fr-FR")}
+                </p>
+                <p className="font-mono text-xs sm:col-span-2">
+                  Commande : {payment.order_number ?? "-"} · Billet :{" "}
+                  {payment.ticket_id ?? "-"}
+                </p>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      ) : null}
+
+      {refundRequests && refundRequests.length > 0 ? (
+        <Card className="rounded-2xl border-sky-200 bg-sky-50/60">
+          <CardHeader>
+            <CardDescription className="text-sky-900">
+              Requêtes des acheteurs
+            </CardDescription>
+            <CardTitle className="text-sky-950">
+              Demandes de remboursement
+            </CardTitle>
+            <p className="text-sm leading-6 text-sky-900">
+              L&apos;approbation autorise le traitement, mais ne prouve pas le
+              remboursement. Ici, seul un remboursement manuel effectivement
+              exécuté et documenté peut être confirmé. Aucun remboursement
+              FlexPay n&apos;est simulé.
+            </p>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {refundRequests.map((request) => {
+              const ticket = Array.isArray(request.tickets)
+                ? request.tickets[0]
+                : request.tickets;
+              const payment = Array.isArray(request.payment_attempts)
+                ? request.payment_attempts[0]
+                : request.payment_attempts;
+
+              return (
+                <div
+                  key={request.id}
+                  className="grid gap-3 rounded-xl border border-sky-200 bg-white p-4 text-sm md:grid-cols-[1fr_auto]"
+                >
+                  <div className="space-y-1">
+                    <p className="font-semibold text-zinc-900">
+                      {ticket?.buyer_name ?? "Acheteur"} ·{" "}
+                      {ticket?.ticket_code ?? request.ticket_id}
+                    </p>
+                    <p className="text-zinc-600">{request.reason}</p>
+                    <p className="font-mono text-xs text-zinc-500">
+                      Paiement {payment?.reference ?? request.payment_attempt_id}
+                      {" · "}
+                      {Number(payment?.amount_usd ?? 0).toFixed(2)}{" "}
+                      {payment?.currency ?? "USD"}
+                    </p>
+                    <Badge variant="outline">
+                      {request.status === "approved"
+                        ? "Approuvé · en attente de preuve"
+                        : "À examiner"}
+                    </Badge>
+                  </div>
+                  {request.status === "requested" ? (
+                    <form
+                      action={resolveRefundRequest}
+                      className="grid content-start gap-2 sm:min-w-64"
+                    >
+                      <input
+                        type="hidden"
+                        name="request_id"
+                        value={request.id}
+                      />
+                      <select
+                        name="action"
+                        defaultValue="approved"
+                        className="h-10 rounded-lg border border-zinc-200 bg-white px-3 text-sm"
+                      >
+                        <option value="approved">Approuver la demande</option>
+                        <option value="rejected">Refuser la demande</option>
+                      </select>
+                      <input
+                        name="reason"
+                        required
+                        maxLength={1000}
+                        placeholder="Motif de la décision"
+                        className="h-10 rounded-lg border border-zinc-200 px-3 text-sm"
+                      />
+                      <button
+                        type="submit"
+                        className="h-10 rounded-lg bg-zinc-950 px-3 text-sm font-semibold text-white"
+                      >
+                        Enregistrer la décision
+                      </button>
+                    </form>
+                  ) : (
+                    <form
+                      action={confirmManualRefund}
+                      className="grid content-start gap-2 sm:min-w-64"
+                    >
+                      <input
+                        type="hidden"
+                        name="request_id"
+                        value={request.id}
+                      />
+                      <input
+                        name="provider_reference"
+                        required
+                        maxLength={120}
+                        placeholder="Référence du transfert manuel"
+                        className="h-10 rounded-lg border border-zinc-200 px-3 text-sm"
+                      />
+                      <textarea
+                        name="evidence"
+                        required
+                        maxLength={2000}
+                        rows={3}
+                        placeholder="Preuve vérifiée / détails de confirmation"
+                        className="rounded-lg border border-zinc-200 p-3 text-sm"
+                      />
+                      <button
+                        type="submit"
+                        className="h-10 rounded-lg bg-emerald-700 px-3 text-sm font-semibold text-white"
+                      >
+                        Confirmer le remboursement manuel
+                      </button>
+                    </form>
+                  )}
+                </div>
+              );
+            })}
+          </CardContent>
+        </Card>
+      ) : null}
 
       <section
         aria-label="Indicateurs de l’activité"
@@ -532,18 +798,10 @@ export default async function AdminPage({ searchParams }: AdminPageProps) {
                                 Gérer
                               </summary>
                               <form
-                                action={cancelOrRefundTicket}
+                                action={cancelTicket}
                                 className="absolute right-0 z-20 mt-2 grid min-w-56 gap-2 rounded-xl border border-zinc-200 bg-white p-3 shadow-xl"
                               >
                                 <input type="hidden" name="ticket_id" value={ticket.id} />
-                                <select
-                                  name="action"
-                                  className="h-9 rounded-lg border border-zinc-200 bg-white px-2 text-sm"
-                                  defaultValue="cancelled"
-                                >
-                                  <option value="cancelled">Annuler</option>
-                                  <option value="refunded">Rembourser</option>
-                                </select>
                                 <input
                                   name="reason"
                                   required
@@ -554,7 +812,7 @@ export default async function AdminPage({ searchParams }: AdminPageProps) {
                                   type="submit"
                                   className="h-9 rounded-lg bg-red-700 px-3 text-sm font-semibold text-white transition hover:bg-red-800"
                                 >
-                                  Confirmer
+                                  Annuler le billet
                                 </button>
                               </form>
                             </details>

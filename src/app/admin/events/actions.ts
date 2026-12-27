@@ -67,7 +67,7 @@ export async function createEvent(formData: FormData) {
 }
 
 export async function updateEvent(formData: FormData) {
-  const { profile } = await requireRole(["admin"]);
+  const { profile, supabase } = await requireRole(["admin"]);
   const admin = createAdminClient();
 
   const id = textValue(formData, "id");
@@ -91,6 +91,22 @@ export async function updateEvent(formData: FormData) {
     startsAt = dateValue(formData);
   } catch {
     throw new Error("La date de l'événement est invalide.");
+  }
+
+  if (status !== "published") {
+    const { error: scanError } = await supabase.rpc(
+      "admin_set_event_scan_enabled",
+      {
+        p_event_id: id,
+        p_scan_enabled: false,
+      },
+    );
+
+    if (scanError) {
+      throw new Error(
+        `Impossible de verrouiller le scan avant la modification : ${scanError.message}`,
+      );
+    }
   }
 
   const { error } = await admin
@@ -118,6 +134,29 @@ export async function updateEvent(formData: FormData) {
 
   revalidatePath("/");
   revalidatePath("/admin/events");
+  revalidatePath("/scan");
+}
+
+export async function setEventScanEnabled(formData: FormData) {
+  const { supabase } = await requireRole(["admin"]);
+  const eventId = textValue(formData, "event_id");
+  const enabledValue = textValue(formData, "scan_enabled");
+
+  if (!eventId || !["true", "false"].includes(enabledValue)) {
+    throw new Error("Événement ou état du scan invalide.");
+  }
+
+  const { error } = await supabase.rpc("admin_set_event_scan_enabled", {
+    p_event_id: eventId,
+    p_scan_enabled: enabledValue === "true",
+  });
+
+  if (error) {
+    throw new Error(`Impossible de modifier l'état du scan : ${error.message}`);
+  }
+
+  revalidatePath("/admin/events");
+  revalidatePath("/scan");
 }
 
 export async function createTier(formData: FormData) {

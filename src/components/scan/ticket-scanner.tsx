@@ -8,14 +8,16 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
-  resolveTicket,
+  getScanStates,
   verifyScannedTicket,
-  type ScanResolvedTicket,
+  type ScanEventState,
+  type TicketScanResponse,
 } from "@/app/scan/actions";
 
 type ScanResult =
-  | { type: "valid"; ticket: ScanResolvedTicket }
-  | { type: "invalid"; ticket: ScanResolvedTicket }
+  | { type: "valid"; ticket: TicketScanResponse }
+  | { type: "invalid"; ticket: TicketScanResponse }
+  | { type: "scan_locked"; ticket: TicketScanResponse }
   | { type: "not_found" }
   | { type: "network"; message: string };
 
@@ -28,11 +30,15 @@ type SessionScan = {
 
 export function TicketScanner() {
   const scannerRef = useRef<Html5Qrcode | null>(null);
+  const processingRef = useRef(false);
   const [cameraStarted, setCameraStarted] = useState(false);
   const [manualCode, setManualCode] = useState("");
   const [processing, setProcessing] = useState(false);
   const [result, setResult] = useState<ScanResult | null>(null);
   const [recentScans, setRecentScans] = useState<SessionScan[]>([]);
+  const [scanStates, setScanStates] = useState<ScanEventState[]>([]);
+  const [scanStateLoading, setScanStateLoading] = useState(true);
+  const [scanStateError, setScanStateError] = useState<string | null>(null);
   const lastInputRef = useRef("");
   const lastInputTimeRef = useRef(0);
 
@@ -51,7 +57,7 @@ export function TicketScanner() {
 
   async function verifyInput(rawInput: string) {
     const input = rawInput.trim();
-    if (!input || processing) return;
+    if (!input || processingRef.current) return;
 
     const now = Date.now();
     if (
@@ -63,45 +69,43 @@ export function TicketScanner() {
 
     lastInputRef.current = input;
     lastInputTimeRef.current = now;
+    processingRef.current = true;
     setProcessing(true);
 
     try {
-      let qrToken = input;
+      const verification = await verifyScannedTicket(input);
+      const eventId = verification.event_id;
+      if (eventId) {
+        setScanStates((states) => {
+          const eventState: ScanEventState = {
+            event_id: eventId,
+            event_name: verification.event_name ?? "Événement",
+            scan_enabled: verification.scan_enabled === true,
+          };
+          const existingIndex = states.findIndex(
+            (state) => state.event_id === eventState.event_id,
+          );
+          if (existingIndex < 0) return [eventState, ...states];
 
-      try {
-        const url = new URL(input);
-        qrToken = url.searchParams.get("token") ?? input;
-      } catch {
-        qrToken = input;
+          return states.map((state, index) =>
+            index === existingIndex ? eventState : state
+          );
+        });
       }
-
-      if (
-        !qrToken.includes("/") &&
-        qrToken.toUpperCase().startsWith("AVI-")
-      ) {
-        const resolution = await resolveTicket(qrToken);
-        qrToken = resolution.ticket.qr_token ?? qrToken;
-
-        if (!resolution.ticket.found) {
-          setResult({ type: "not_found" });
-          addRecentScan(qrToken, "invalid");
-          return;
-        }
-      }
-
-      const verification = await verifyScannedTicket(qrToken);
 
       if (verification.outcome === "valid") {
-        const ticket = verification.ticket;
-        setResult({ type: "valid", ticket });
-        addRecentScan(ticket.ticket_code ?? qrToken, "valid");
+        setResult({ type: "valid", ticket: verification });
+        addRecentScan(verification.ticket_code ?? input, "valid");
       } else if (verification.outcome === "not_found") {
         setResult({ type: "not_found" });
-        addRecentScan(qrToken, "invalid");
+        addRecentScan(input, "invalid");
+      } else if (verification.outcome === "scan_locked") {
+        setResult({ type: "scan_locked", ticket: verification });
+        addRecentScan(verification.ticket_code ?? input, "invalid");
       } else {
-        setResult({ type: "invalid", ticket: verification.ticket });
+        setResult({ type: "invalid", ticket: verification });
         addRecentScan(
-          verification.ticket.ticket_code ?? qrToken,
+          verification.ticket_code ?? input,
           "invalid",
         );
       }
@@ -114,6 +118,7 @@ export function TicketScanner() {
             : "Connexion indisponible. Réessayez.",
       });
     } finally {
+      processingRef.current = false;
       setProcessing(false);
     }
   }
@@ -163,6 +168,40 @@ export function TicketScanner() {
     };
   }, []);
 
+  useEffect(() => {
+    let disposed = false;
+
+    async function refreshScanStates() {
+      try {
+        const states = await getScanStates();
+        if (!disposed) {
+          setScanStates(states);
+          setScanStateError(null);
+        }
+      } catch (error) {
+        if (!disposed) {
+          setScanStateError(
+            error instanceof Error
+              ? error.message
+              : "Impossible de charger l'état du scan.",
+          );
+        }
+      } finally {
+        if (!disposed) setScanStateLoading(false);
+      }
+    }
+
+    void refreshScanStates();
+    const timer = window.setInterval(() => {
+      void refreshScanStates();
+    }, 15_000);
+
+    return () => {
+      disposed = true;
+      window.clearInterval(timer);
+    };
+  }, []);
+
   return (
     <div className="mx-auto max-w-2xl space-y-5 px-4 py-6">
       <CardShell>
@@ -176,6 +215,49 @@ export function TicketScanner() {
             </div>
             <Badge variant="secondary">{recentScans.length} cette session</Badge>
           </div>
+
+          <section
+            aria-label="État du verrouillage des événements"
+            className="rounded-xl border bg-zinc-50 p-3"
+            aria-live="polite"
+          >
+            <h2 className="text-sm font-semibold">État du scan</h2>
+            {scanStateLoading ? (
+              <p className="mt-2 text-sm text-muted-foreground">
+                Chargement de l&apos;état…
+              </p>
+            ) : scanStateError ? (
+              <p className="mt-2 text-sm text-red-700" role="alert">
+                {scanStateError} Le serveur refusera toute validation si le
+                verrouillage ne peut pas être confirmé.
+              </p>
+            ) : scanStates.length === 0 ? (
+              <p className="mt-2 text-sm text-muted-foreground">
+                Aucun événement publié à contrôler.
+              </p>
+            ) : (
+              <ul className="mt-2 space-y-2">
+                {scanStates.map((event) => (
+                  <li
+                    key={event.event_id}
+                    className="flex items-center justify-between gap-3 text-sm"
+                  >
+                    <span className="truncate">{event.event_name}</span>
+                    <Badge
+                      variant={event.scan_enabled ? "default" : "destructive"}
+                      className={
+                        event.scan_enabled
+                          ? "bg-emerald-700"
+                          : undefined
+                      }
+                    >
+                      {event.scan_enabled ? "Ouvert" : "Verrouillé"}
+                    </Badge>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
 
           <div
             id="ticket-qr-reader"
@@ -204,7 +286,9 @@ export function TicketScanner() {
             className="grid gap-3"
           >
             <div className="grid gap-2">
-              <Label htmlFor="manual-ticket-code">Code billet ou URL QR</Label>
+              <Label htmlFor="manual-ticket-code">
+                Code unique AVI-… ou contenu du QR
+              </Label>
               <Input
                 id="manual-ticket-code"
                 value={manualCode}
@@ -274,14 +358,25 @@ function ScanFeedback({ result }: { result: ScanResult }) {
             <dd className="font-mono font-bold">{ticket.ticket_code}</dd>
           </div>
           <div className="flex justify-between gap-3">
-            <dt>Acheteur</dt>
-            <dd>{ticket.buyer_name ?? "-"}</dd>
-          </div>
-          <div className="flex justify-between gap-3">
-            <dt>Catégorie</dt>
-            <dd>{ticket.tier_name ?? "-"}</dd>
+            <dt>Événement</dt>
+            <dd>{ticket.event_name ?? "-"}</dd>
           </div>
         </dl>
+      </section>
+    );
+  }
+
+  if (result.type === "scan_locked") {
+    return (
+      <section
+        className="rounded-2xl border-2 border-red-500 bg-red-600 p-5 text-white"
+        role="alert"
+      >
+        <p className="text-2xl font-bold">SCAN VERROUILLÉ</p>
+        <p className="mt-2 text-sm">
+          {result.ticket.event_name ?? "Cet événement"} n&apos;autorise pas les
+          entrées pour le moment. Le billet reste inchangé.
+        </p>
       </section>
     );
   }
@@ -302,7 +397,7 @@ function ScanFeedback({ result }: { result: ScanResult }) {
           {ticket.status === "used"
             ? `Déjà utilisé${usedTime ? ` à ${usedTime}` : ""}.`
             : ticket.status === "pending"
-              ? "Paiement ou vente non confirmé."
+              ? "Paiement non confirmé."
               : ticket.status === "cancelled"
                 ? "Billet annulé."
                 : ticket.status === "refunded"

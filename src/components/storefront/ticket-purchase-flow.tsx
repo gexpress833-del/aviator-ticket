@@ -193,6 +193,7 @@ export function TicketPurchaseFlow({
               <Input
                 id="buyer_name"
                 autoComplete="name"
+                maxLength={120}
                 value={buyerName}
                 onChange={(event) => setBuyerName(event.target.value)}
                 placeholder="Ex. Marie Kabeya"
@@ -202,12 +203,13 @@ export function TicketPurchaseFlow({
             </div>
             <div className="grid gap-2">
               <Label htmlFor="buyer_phone" className="font-semibold">
-                Numéro de téléphone
+                Numéro Mobile Money
               </Label>
               <Input
                 id="buyer_phone"
                 type="tel"
                 autoComplete="tel"
+                maxLength={40}
                 value={buyerPhone}
                 onChange={(event) => setBuyerPhone(event.target.value)}
                 placeholder="Ex. +243 ..."
@@ -250,7 +252,9 @@ export function TicketPurchaseFlow({
               </div>
             </dl>
             <p className="mt-3 text-xs leading-5 text-zinc-500">
-              Le paiement sera effectué à l&apos;étape suivante.
+              Une demande de paiement mock sera créée pour ce numéro. Après
+              confirmation simulée, ton billet numérique et son QR code seront
+              disponibles.
             </p>
           </div>
         ) : null}

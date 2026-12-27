@@ -14,7 +14,6 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import {
   createManagedUser,
   resetManagedUserPassword,
-  setGlobalSellerCashPolicy,
   setManagedUserActive,
   setManagedUserRole,
 } from "./actions";
@@ -30,20 +29,12 @@ export default async function UsersAdminPage() {
       admin
         .from("profiles")
         .select(
-          "id, role, is_active, display_name, phone, points_balance, max_unsettled_cash, cash_ticket_limit",
+          "id, role, is_active, display_name, phone, points_balance",
         )
         .in("role", ["vendeur", "verificateur", "admin"])
         .order("display_name"),
       admin.auth.admin.listUsers(),
     ]);
-
-  const { data: cashPolicy } = await admin
-    .from("seller_cash_policy")
-    .select(
-      "default_max_unsettled_cash, default_cash_ticket_limit",
-    )
-    .eq("id", true)
-    .maybeSingle();
 
   if (profilesError) {
     throw new Error(profilesError.message);
@@ -80,8 +71,7 @@ export default async function UsersAdminPage() {
               Gestion des utilisateurs
             </h1>
             <p className="mt-2 max-w-xl text-sm leading-6 text-zinc-300">
-              Créez les comptes de l&apos;équipe, gérez les rôles et définissez
-              les limites de caisse.
+              Créez les comptes de l&apos;équipe et gérez les rôles et accès.
             </p>
           </div>
           <div className="flex gap-2">
@@ -164,18 +154,6 @@ export default async function UsersAdminPage() {
                 <option value="admin">Administrateur</option>
               </select>
             </div>
-            <div className="grid gap-2">
-              <Label htmlFor="managed-cash">Plafond cash USD</Label>
-              <Input
-                id="managed-cash"
-                name="max_unsettled_cash"
-                type="number"
-                min="0"
-                step="0.01"
-                defaultValue="100"
-                className="h-11 rounded-xl border-zinc-200 bg-zinc-50"
-              />
-            </div>
             <label className="flex items-center gap-2 md:col-span-2">
               <input
                 type="checkbox"
@@ -192,68 +170,6 @@ export default async function UsersAdminPage() {
                 className="h-11 rounded-xl bg-zinc-950 px-5 text-white hover:bg-zinc-800"
               >
                 Créer le compte
-              </Button>
-            </div>
-          </form>
-        </CardContent>
-      </Card>
-
-      <Card className="rounded-3xl border-zinc-200/80 bg-white shadow-sm">
-        <CardHeader className="border-b border-zinc-100 px-5 py-5 sm:px-6">
-          <CardDescription>Politique globale cash</CardDescription>
-          <CardTitle className="mt-1 text-xl font-bold">
-            Limites par défaut des vendeurs
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="p-5 sm:p-6">
-          <form
-            action={setGlobalSellerCashPolicy}
-            className="grid gap-4 md:grid-cols-3"
-          >
-            <div className="grid gap-2">
-              <Label>Plafond cash global USD</Label>
-              <Input
-                name="default_max_unsettled_cash"
-                type="number"
-                min="0"
-                step="0.01"
-                defaultValue={Number(
-                  cashPolicy?.default_max_unsettled_cash ?? 100,
-                )}
-                className="h-11 rounded-xl border-zinc-200 bg-zinc-50"
-                required
-              />
-            </div>
-            <div className="grid gap-2">
-              <Label>Nombre max. de billets cash en attente</Label>
-              <Input
-                name="default_cash_ticket_limit"
-                type="number"
-                min="0"
-                step="1"
-                defaultValue={Number(
-                  cashPolicy?.default_cash_ticket_limit ?? 10,
-                )}
-                className="h-11 rounded-xl border-zinc-200 bg-zinc-50"
-                required
-              />
-            </div>
-            <label className="flex items-center gap-2 md:self-end">
-              <input
-                type="checkbox"
-                name="apply_to_existing"
-                value="true"
-                className="size-4 accent-amber-500"
-              />
-              Appliquer aux vendeurs existants
-            </label>
-            <div className="md:col-span-3">
-              <Button
-                type="submit"
-                variant="outline"
-                className="h-10 rounded-xl px-4"
-              >
-                Enregistrer la politique globale
               </Button>
             </div>
           </form>
@@ -313,34 +229,22 @@ export default async function UsersAdminPage() {
                     </div>
                   </div>
 
-                  <div className="mt-4 grid gap-3 sm:grid-cols-3">
+                  <div className="mt-4 grid gap-3 sm:grid-cols-1">
                     <p className="rounded-xl bg-zinc-50 p-3 text-xs font-medium text-zinc-500">
                       Points disponibles
                       <strong className="mt-1 block text-sm font-bold text-zinc-900">
                         {Number(profile.points_balance ?? 0).toFixed(2)}
                       </strong>
                     </p>
-                    <p className="rounded-xl bg-zinc-50 p-3 text-xs font-medium text-zinc-500">
-                      Plafond cash
-                      <strong className="mt-1 block text-sm font-bold text-zinc-900">
-                        {Number(profile.max_unsettled_cash ?? 0).toFixed(2)} USD
-                      </strong>
-                    </p>
-                    <p className="rounded-xl bg-zinc-50 p-3 text-xs font-medium text-zinc-500">
-                      Billets cash en attente max.
-                      <strong className="mt-1 block text-sm font-bold text-zinc-900">
-                        {Number(profile.cash_ticket_limit ?? 10)}
-                      </strong>
-                    </p>
                   </div>
 
                   <details className="mt-4 rounded-2xl border border-zinc-200 bg-zinc-50/70 p-4">
                     <summary className="cursor-pointer text-sm font-semibold text-zinc-800">
-                      Modifier le rôle et les limites
+                      Modifier le rôle
                     </summary>
                     <form
                       action={setManagedUserRole}
-                      className="mt-3 grid gap-3 md:grid-cols-3"
+                      className="mt-3 grid gap-3 md:grid-cols-2"
                     >
                       <input type="hidden" name="user_id" value={profile.id} />
                       <div className="grid gap-2">
@@ -355,33 +259,7 @@ export default async function UsersAdminPage() {
                           <option value="admin">Administrateur</option>
                         </select>
                       </div>
-                      <div className="grid gap-2">
-                        <Label>Plafond cash USD</Label>
-                        <Input
-                          name="max_unsettled_cash"
-                          type="number"
-                          min="0"
-                          step="0.01"
-                          defaultValue={Number(
-                            profile.max_unsettled_cash ?? 0,
-                          )}
-                          className="h-11 rounded-xl border-zinc-200 bg-white"
-                        />
-                      </div>
-                      <div className="grid gap-2">
-                        <Label>Billets cash en attente max.</Label>
-                        <Input
-                          name="cash_ticket_limit"
-                          type="number"
-                          min="0"
-                          step="1"
-                          defaultValue={Number(
-                            profile.cash_ticket_limit ?? 10,
-                          )}
-                          className="h-11 rounded-xl border-zinc-200 bg-white"
-                        />
-                      </div>
-                      <div className="md:col-span-3">
+                      <div className="md:col-span-2">
                         <Button
                           type="submit"
                           variant="outline"

@@ -14,7 +14,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import {
   adjustSellerPoints,
   paySellerPoints,
-  recordSellerSettlement,
+  setSellerAllocation,
   updateSeller,
 } from "@/app/vendeur/actions";
 import { SellerBuyersLive } from "@/components/admin/seller-buyers-live";
@@ -29,13 +29,35 @@ export default async function SellersAdminPage() {
   const { data: sellers, error } = await admin
     .from("profiles")
     .select(
-      "id, role, is_active, display_name, points_balance, max_unsettled_cash, unsettled_cash, cash_ticket_limit",
+      "id, role, is_active, display_name, points_balance, points_debt",
     )
     .eq("role", "vendeur")
     .order("display_name");
 
   if (error) {
     throw new Error(error.message);
+  }
+
+  const [
+    { data: allocationInventory, error: inventoryError },
+    { data: tiers, error: tiersError },
+  ] = await Promise.all([
+    admin
+      .from("seller_allocation_inventory")
+      .select("*")
+      .order("event_name")
+      .order("tier_name"),
+    admin
+      .from("ticket_tiers")
+      .select("id, event_id, name, price_usd, events(name)")
+      .order("name"),
+  ]);
+
+  if (inventoryError) {
+    throw new Error(inventoryError.message);
+  }
+  if (tiersError) {
+    throw new Error(tiersError.message);
   }
 
   const { data: ticketSales } = await admin
@@ -52,6 +74,16 @@ export default async function SellersAdminPage() {
     .order("created_at", { ascending: false })
     .limit(100);
 
+  const { data: pointHistory, error: pointHistoryError } = await admin
+    .from("point_transactions")
+    .select("seller_id, ticket_id, type, points, balance_after, debt_after, reason, created_at")
+    .order("created_at", { ascending: false })
+    .limit(100);
+
+  if (pointHistoryError) {
+    throw new Error(`Impossible de charger le grand livre : ${pointHistoryError.message}`);
+  }
+
   const sellerNames = Object.fromEntries(
     (sellers ?? []).map((seller) => [
       seller.id,
@@ -63,10 +95,6 @@ export default async function SellersAdminPage() {
   const activeSellerCount = sellerList.filter(
     (seller) => seller.is_active,
   ).length;
-  const totalUnsettledCash = sellerList.reduce(
-    (total, seller) => total + Number(seller.unsettled_cash ?? 0),
-    0,
-  );
   const leaderboard = sellerList
     .map((seller) => ({
       id: seller.id,
@@ -95,10 +123,10 @@ export default async function SellersAdminPage() {
               Équipe commerciale
             </p>
             <h1 className="mt-4 text-3xl font-black tracking-[-0.045em] sm:text-4xl">
-              Portefeuilles vendeurs
+              Stocks vendeurs
             </h1>
             <p className="mt-2 max-w-xl text-sm leading-6 text-zinc-300">
-              Suivez les ventes, les reversements et les points de votre équipe.
+              Attribuez un quota par événement et catégorie, puis suivez son utilisation.
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -107,9 +135,6 @@ export default async function SellersAdminPage() {
             </span>
             <span className="rounded-xl border border-emerald-200/20 bg-emerald-400/10 px-4 py-3 text-sm font-semibold text-emerald-100">
               {activeSellerCount} actifs
-            </span>
-            <span className="rounded-xl border border-amber-200/20 bg-amber-300/10 px-4 py-3 text-sm font-semibold text-amber-100">
-              {totalUnsettledCash.toFixed(2)} USD en caisse
             </span>
           </div>
         </div>
@@ -181,16 +206,9 @@ export default async function SellersAdminPage() {
           ) : (
             <div className="space-y-6">
               {(sellers ?? []).map((seller) => {
-                const cash = Number(seller.unsettled_cash ?? 0);
-                const limit = Number(seller.max_unsettled_cash ?? 0);
-                const percentage = limit > 0
-                  ? Math.min(Math.round((cash / limit) * 100), 100)
-                  : cash > 0
-                    ? 100
-                    : 0;
-                const atLimit = limit > 0
-                  ? cash >= limit
-                  : cash > 0;
+                const sellerInventory = (allocationInventory ?? []).filter(
+                  (allocation) => allocation.seller_id === seller.id,
+                );
 
                 return (
                   <div
@@ -218,23 +236,7 @@ export default async function SellersAdminPage() {
                       </Badge>
                     </div>
 
-                    <div className="mt-4 grid gap-3 sm:grid-cols-3">
-                      <div className="rounded-xl bg-zinc-50 p-3">
-                        <p className="text-xs font-medium text-zinc-500">
-                          Cash non reversé
-                        </p>
-                        <p className="mt-1 text-sm font-bold text-zinc-900">
-                          {cash.toFixed(2)} USD
-                        </p>
-                      </div>
-                      <div className="rounded-xl bg-zinc-50 p-3">
-                        <p className="text-xs font-medium text-zinc-500">
-                          Plafond cash
-                        </p>
-                        <p className="mt-1 text-sm font-bold text-zinc-900">
-                          {limit.toFixed(2)} USD
-                        </p>
-                      </div>
+                    <div className="mt-4 grid gap-3 sm:grid-cols-2">
                       <div className="rounded-xl bg-zinc-50 p-3">
                         <p className="text-xs font-medium text-zinc-500">
                           Points
@@ -243,56 +245,132 @@ export default async function SellersAdminPage() {
                           {Number(seller.points_balance ?? 0).toFixed(2)}
                         </p>
                       </div>
+                      <div className="rounded-xl bg-red-50 p-3">
+                        <p className="text-xs font-medium text-red-700">
+                          Dette de points
+                        </p>
+                        <p className="mt-1 text-sm font-bold text-red-900">
+                          {Number(seller.points_debt ?? 0).toFixed(2)}
+                        </p>
+                      </div>
                     </div>
 
-                    <div className="mt-4 h-2 overflow-hidden rounded-full bg-zinc-100">
-                      <div
-                        className={
-                          atLimit
-                            ? "h-full rounded-full bg-red-600"
-                            : percentage >= 80
-                              ? "h-full rounded-full bg-amber-500"
-                              : "h-full rounded-full bg-emerald-600"
-                        }
-                        style={{ width: `${percentage}%` }}
-                      />
-                    </div>
-
-                    <details className="mt-5 rounded-2xl border border-zinc-200 bg-zinc-50/70 p-4">
-                      <summary className="cursor-pointer text-sm font-semibold text-zinc-800">
-                        Modifier le vendeur
-                      </summary>
+                    <div className="mt-5 rounded-2xl border border-zinc-200 bg-zinc-50/70 p-4">
+                      <p className="text-sm font-semibold text-zinc-800">
+                        Attribuer du stock
+                      </p>
                       <form
-                        action={updateSeller}
+                        action={setSellerAllocation}
                         className="mt-4 grid gap-4 sm:grid-cols-2"
                       >
                         <input type="hidden" name="seller_id" value={seller.id} />
                         <div className="grid gap-2">
-                          <Label>Plafond cash USD</Label>
-                          <Input
-                            name="max_unsettled_cash"
-                            type="number"
-                            min="0"
-                            step="0.01"
-                            defaultValue={limit}
-                            className="h-11 rounded-xl border-zinc-200 bg-white"
+                          <Label htmlFor={`tier-${seller.id}`}>
+                            Événement · catégorie
+                          </Label>
+                          <select
+                            id={`tier-${seller.id}`}
+                            name="tier_id"
+                            className="h-11 rounded-xl border border-zinc-200 bg-white px-3 text-sm"
                             required
-                          />
+                            defaultValue=""
+                          >
+                            <option value="" disabled>
+                              Sélectionner une catégorie
+                            </option>
+                            {(tiers ?? []).map((tier) => {
+                              const event = Array.isArray(tier.events)
+                                ? tier.events[0]
+                                : tier.events;
+                              return (
+                                <option key={tier.id} value={tier.id}>
+                                  {event?.name ?? "Événement"} · {tier.name}
+                                </option>
+                              );
+                            })}
+                          </select>
                         </div>
                         <div className="grid gap-2">
-                          <Label>Billets cash en attente max.</Label>
+                          <Label>Nouvelle quantité totale attribuée</Label>
                           <Input
-                            name="cash_ticket_limit"
+                            name="allocated_quantity"
                             type="number"
                             min="0"
                             step="1"
-                            defaultValue={Number(
-                              seller.cash_ticket_limit ?? 10,
-                            )}
                             className="h-11 rounded-xl border-zinc-200 bg-white"
                             required
                           />
+                          <p className="text-xs text-zinc-500">
+                            Remplace le total actuel. 0 retire l&apos;allocation si aucun billet n&apos;est réservé.
+                          </p>
                         </div>
+                        <div className="sm:col-span-2">
+                          <Button
+                            type="submit"
+                            className="h-10 rounded-xl bg-zinc-950 px-4 text-white hover:bg-zinc-800"
+                          >
+                            Enregistrer l&apos;attribution
+                          </Button>
+                        </div>
+                      </form>
+                    </div>
+                    <div className="mt-4">
+                      <h3 className="text-sm font-semibold text-zinc-800">
+                        Stocks attribués
+                      </h3>
+                      {sellerInventory.length === 0 ? (
+                        <p className="mt-2 rounded-xl bg-zinc-50 px-4 py-3 text-sm text-zinc-500">
+                          Aucun stock attribué.
+                        </p>
+                      ) : (
+                        <div className="mt-2 overflow-x-auto rounded-xl border border-zinc-200">
+                          <table className="w-full min-w-[640px] text-left text-sm">
+                            <thead className="bg-zinc-50 text-xs text-zinc-500">
+                              <tr>
+                                <th className="px-3 py-2">Événement / catégorie</th>
+                                <th className="px-3 py-2">Attribués</th>
+                                <th className="px-3 py-2">Activés</th>
+                                <th className="px-3 py-2">En attente</th>
+                                <th className="px-3 py-2">Restants</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {sellerInventory.map((allocation) => (
+                                <tr
+                                  key={`${allocation.seller_id}-${allocation.tier_id}`}
+                                  className="border-t border-zinc-100"
+                                >
+                                  <td className="px-3 py-2 font-medium">
+                                    {allocation.event_name} · {allocation.tier_name}
+                                  </td>
+                                  <td className="px-3 py-2">
+                                    {allocation.allocated_quantity}
+                                  </td>
+                                  <td className="px-3 py-2">
+                                    {allocation.activated_quantity}
+                                  </td>
+                                  <td className="px-3 py-2">
+                                    {allocation.pending_quantity}
+                                  </td>
+                                  <td className="px-3 py-2 font-semibold">
+                                    {allocation.remaining_quantity}
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
+                    </div>
+                    <details className="mt-3 rounded-2xl border border-zinc-200 bg-zinc-50/70 p-4">
+                      <summary className="cursor-pointer text-sm font-semibold text-zinc-800">
+                        Modifier le statut du vendeur
+                      </summary>
+                      <form
+                        action={updateSeller}
+                        className="mt-4 flex flex-wrap items-end gap-3"
+                      >
+                        <input type="hidden" name="seller_id" value={seller.id} />
                         <div className="grid gap-2">
                           <Label>Statut</Label>
                           <select
@@ -304,57 +382,13 @@ export default async function SellersAdminPage() {
                             <option value="false">Inactif</option>
                           </select>
                         </div>
-                        <div className="sm:col-span-2">
-                          <Button
-                            type="submit"
-                            variant="outline"
-                            className="h-10 rounded-xl px-4"
-                          >
-                            Enregistrer
-                          </Button>
-                        </div>
-                      </form>
-                    </details>
-
-                    <details className="mt-3 rounded-2xl border border-zinc-200 bg-zinc-50/70 p-4">
-                      <summary className="cursor-pointer text-sm font-semibold text-zinc-800">
-                        Enregistrer un reversement
-                      </summary>
-                      <form
-                        action={recordSellerSettlement}
-                        className="mt-4 grid gap-4 sm:grid-cols-2"
-                      >
-                        <input type="hidden" name="seller_id" value={seller.id} />
-                        <div className="grid gap-2">
-                          <Label>Montant USD</Label>
-                          <Input
-                            name="amount_usd"
-                            type="number"
-                            min="0.01"
-                            max={cash}
-                            step="0.01"
-                            className="h-11 rounded-xl border-zinc-200 bg-white"
-                            required
-                          />
-                        </div>
-                        <div className="grid gap-2">
-                          <Label>Motif</Label>
-                          <Input
-                            name="reason"
-                            placeholder="Remise en caisse"
-                            className="h-11 rounded-xl border-zinc-200 bg-white"
-                            required
-                          />
-                        </div>
-                        <div className="sm:col-span-2">
-                          <Button
-                            type="submit"
-                            className="h-11 rounded-xl bg-zinc-950 px-5 text-white hover:bg-zinc-800"
-                            disabled={cash <= 0}
-                          >
-                            Valider le reversement
-                          </Button>
-                        </div>
+                        <Button
+                          type="submit"
+                          variant="outline"
+                          className="h-10 rounded-xl px-4"
+                        >
+                          Enregistrer
+                        </Button>
                       </form>
                     </details>
                     <details className="mt-3 rounded-2xl border border-zinc-200 bg-zinc-50/70 p-4">
@@ -391,10 +425,19 @@ export default async function SellersAdminPage() {
                           <Button
                             type="submit"
                             className="h-11 rounded-xl bg-zinc-950 px-5 text-white hover:bg-zinc-800"
-                            disabled={Number(seller.points_balance ?? 0) <= 0}
+                            disabled={
+                              Number(seller.points_balance ?? 0) <= 0
+                              || Number(seller.points_debt ?? 0) > 0
+                            }
                           >
                             Valider le paiement
                           </Button>
+                          {Number(seller.points_debt ?? 0) > 0 ? (
+                            <p className="text-sm text-red-700 sm:col-span-2">
+                              Le versement est bloqué jusqu&apos;à compensation
+                              de la dette par les points futurs.
+                            </p>
+                          ) : null}
                         </div>
                       </form>
                     </details>
@@ -441,6 +484,69 @@ export default async function SellersAdminPage() {
                   </div>
                 );
               })}
+            </div>
+          )}
+        </CardContent>
+      </Card>
+      <Card className="overflow-hidden rounded-3xl border-zinc-200">
+        <CardHeader className="border-b border-zinc-100">
+          <CardDescription>Traçabilité comptable</CardDescription>
+          <CardTitle>Écritures récentes des vendeurs</CardTitle>
+        </CardHeader>
+        <CardContent className="p-0">
+          {(pointHistory ?? []).length === 0 ? (
+            <p className="p-5 text-sm text-zinc-500">
+              Aucune écriture de points pour le moment.
+            </p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[900px] text-left text-sm">
+                <thead className="bg-zinc-50 text-xs font-semibold uppercase tracking-wide text-zinc-500">
+                  <tr>
+                    <th className="px-5 py-3">Date</th>
+                    <th className="px-5 py-3">Vendeur</th>
+                    <th className="px-5 py-3">Type</th>
+                    <th className="px-5 py-3">Variation</th>
+                    <th className="px-5 py-3">Solde après</th>
+                    <th className="px-5 py-3">Dette après</th>
+                    <th className="px-5 py-3">Motif / billet</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(pointHistory ?? []).map((transaction) => (
+                    <tr
+                      key={`${transaction.seller_id}-${transaction.created_at}-${transaction.type}-${transaction.points}`}
+                      className="border-t border-zinc-100"
+                    >
+                      <td className="whitespace-nowrap px-5 py-3 text-zinc-500">
+                        {new Date(transaction.created_at).toLocaleString("fr-FR")}
+                      </td>
+                      <td className="px-5 py-3 font-medium">
+                        {sellerNames[transaction.seller_id] ?? transaction.seller_id}
+                      </td>
+                      <td className="px-5 py-3">{transaction.type}</td>
+                      <td className="px-5 py-3 font-semibold">
+                        {Number(transaction.points) > 0 ? "+" : ""}
+                        {Number(transaction.points).toFixed(2)}
+                      </td>
+                      <td className="px-5 py-3">
+                        {Number(transaction.balance_after).toFixed(2)}
+                      </td>
+                      <td className="px-5 py-3">
+                        {Number(transaction.debt_after).toFixed(2)}
+                      </td>
+                      <td className="max-w-72 px-5 py-3">
+                        <p>{transaction.reason ?? "—"}</p>
+                        {transaction.ticket_id ? (
+                          <p className="mt-1 font-mono text-xs text-zinc-500">
+                            {transaction.ticket_id}
+                          </p>
+                        ) : null}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           )}
         </CardContent>

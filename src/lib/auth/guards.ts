@@ -11,8 +11,6 @@ export type AuthProfile = {
   is_active: boolean;
   display_name: string | null;
   phone: string | null;
-  points_balance: number;
-  max_unsettled_cash: number;
 };
 
 export async function loadProfile(
@@ -22,7 +20,7 @@ export async function loadProfile(
   return supabase
     .from("profiles")
     .select(
-      "id, role, is_active, display_name, phone, points_balance, max_unsettled_cash",
+      "id, role, is_active, display_name, phone",
     )
     .eq("id", userId)
     .maybeSingle();

@@ -8,6 +8,7 @@ type TicketActionsProps = {
   buyerName: string | null;
   buyerPhone: string | null;
   qrToken: string;
+  showQr: boolean;
 };
 
 export function TicketActions({
@@ -16,6 +17,7 @@ export function TicketActions({
   buyerName,
   buyerPhone,
   qrToken,
+  showQr,
 }: TicketActionsProps) {
   const ticketUrl =
     typeof window === "undefined"
@@ -44,19 +46,25 @@ export function TicketActions({
   }
 
   return (
-    <div className="grid gap-3 no-print sm:grid-cols-3">
-      <a
-        href={`/api/tickets/${ticketId}/qr?token=${encodeURIComponent(qrToken)}`}
-        download={`billet-${ticketCode}.png`}
-        className="inline-flex h-9 items-center justify-center rounded-lg border border-border bg-background px-3 text-sm font-medium"
-      >
-        Télécharger le QR
-      </a>
+    <div
+      className={`grid gap-3 no-print ${
+        showQr ? "sm:grid-cols-3" : "sm:grid-cols-2"
+      }`}
+    >
+      {showQr ? (
+        <a
+          href={`/api/tickets/${ticketId}/qr?token=${encodeURIComponent(qrToken)}`}
+          download={`billet-${ticketCode}.png`}
+          className="inline-flex h-9 items-center justify-center rounded-lg border border-border bg-background px-3 text-sm font-medium"
+        >
+          Télécharger le QR
+        </a>
+      ) : null}
       <Button type="button" variant="outline" onClick={printTicket}>
         Imprimer / PDF
       </Button>
       <Button type="button" variant="secondary" onClick={shareWhatsApp}>
-        Partager WhatsApp
+        {showQr ? "Partager WhatsApp" : "Partager le code"}
       </Button>
     </div>
   );

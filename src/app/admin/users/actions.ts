@@ -43,9 +43,6 @@ export async function createManagedUser(formData: FormData) {
   const phone = textValue(formData, "phone");
   const role = textValue(formData, "role");
   const isActive = textValue(formData, "is_active") === "true";
-  const maxCash = role === "vendeur"
-    ? Number(textValue(formData, "max_unsettled_cash") || "100")
-    : 0;
 
   if (!email) {
     throw new Error("L'adresse e-mail est obligatoire.");
@@ -59,10 +56,6 @@ export async function createManagedUser(formData: FormData) {
   if (!["vendeur", "verificateur", "admin"].includes(role)) {
     throw new Error("Rôle invalide.");
   }
-  if (!Number.isFinite(maxCash) || maxCash < 0) {
-    throw new Error("Le plafond cash doit être positif ou nul.");
-  }
-
   const { data: created, error: createError } =
     await admin.auth.admin.createUser({
       email,
@@ -90,7 +83,6 @@ export async function createManagedUser(formData: FormData) {
       display_name: displayName || null,
       phone,
       points_balance: 0,
-      max_unsettled_cash: role === "vendeur" ? maxCash : 0,
     });
 
   if (profileError) {
@@ -118,7 +110,6 @@ export async function createManagedUser(formData: FormData) {
       email,
       role,
       is_active: isActive,
-      max_unsettled_cash: role === "vendeur" ? maxCash : 0,
       display_name: displayName || null,
       phone: phone || null,
     },
@@ -183,10 +174,6 @@ export async function setManagedUserRole(formData: FormData) {
 
   const userId = textValue(formData, "user_id");
   const role = textValue(formData, "role");
-  const maxCash = Number(textValue(formData, "max_unsettled_cash") || "0");
-  const cashTicketLimit = Number(
-    textValue(formData, "cash_ticket_limit") || "0",
-  );
 
   if (!userId) {
     throw new Error("Utilisateur invalide.");
@@ -194,21 +181,10 @@ export async function setManagedUserRole(formData: FormData) {
   if (!["vendeur", "verificateur", "admin"].includes(role)) {
     throw new Error("Rôle invalide.");
   }
-  if (!Number.isFinite(maxCash) || maxCash < 0) {
-    throw new Error("Le plafond cash doit être positif ou nul.");
-  }
-  if (!Number.isInteger(cashTicketLimit) || cashTicketLimit < 0) {
-    throw new Error("La limite de billets cash doit être un entier positif ou nul.");
-  }
-
-  const isSeller = role === "vendeur";
   const { error } = await admin
     .from("profiles")
     .update({
       role,
-      max_unsettled_cash: isSeller ? maxCash : 0,
-      cash_ticket_limit: isSeller ? cashTicketLimit : 0,
-      ...(isSeller ? {} : { points_balance: 0 }),
     })
     .eq("id", userId);
 
@@ -221,44 +197,9 @@ export async function setManagedUserRole(formData: FormData) {
     action: "managed_user_role_updated",
     entity_type: "profile",
     entity_id: userId,
-    metadata: {
-      role,
-      max_unsettled_cash: isSeller ? maxCash : 0,
-      cash_ticket_limit: isSeller ? cashTicketLimit : 0,
-    },
+    metadata: { role },
   });
 
-  revalidatePath("/admin/users");
-  revalidatePath("/admin/sellers");
-}
-
-export async function setGlobalSellerCashPolicy(formData: FormData) {
-  const { profile } = await requireRole(["admin"]);
-  const admin = createAdminClient();
-
-  const maxCash = Number(textValue(formData, "default_max_unsettled_cash"));
-  const ticketLimit = Number(textValue(formData, "default_cash_ticket_limit"));
-  const applyToExisting =
-    textValue(formData, "apply_to_existing") === "true";
-
-  if (!Number.isFinite(maxCash) || maxCash < 0) {
-    throw new Error("Le plafond cash global doit être positif ou nul.");
-  }
-  if (!Number.isInteger(ticketLimit) || ticketLimit < 0) {
-    throw new Error("La limite globale de billets cash doit être un entier positif ou nul.");
-  }
-
-  const { error } = await admin.rpc("set_seller_cash_policy", {
-    p_default_max_unsettled_cash: maxCash,
-    p_default_cash_ticket_limit: ticketLimit,
-    p_apply_to_existing_sellers: applyToExisting,
-  });
-
-  if (error) {
-    throw new Error(`Impossible de modifier la politique vendeur : ${error.message}`);
-  }
-
-  void profile;
   revalidatePath("/admin/users");
   revalidatePath("/admin/sellers");
 }

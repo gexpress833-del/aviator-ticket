@@ -13,7 +13,7 @@ export async function GET() {
   const { data: sellers, error: sellersError } = await admin
     .from("profiles")
     .select(
-      "id, display_name, is_active, unsettled_cash, max_unsettled_cash, points_balance",
+      "id, display_name, is_active, points_balance, points_debt",
     )
     .eq("role", "vendeur")
     .order("display_name");
@@ -26,26 +26,57 @@ export async function GET() {
   }
 
   const sellerIds = (sellers ?? []).map((seller) => seller.id);
-  const { data: settlements } = sellerIds.length
-    ? await admin
-        .from("seller_settlements")
-        .select("seller_id, amount_usd")
-        .in("seller_id", sellerIds)
-    : { data: [] };
+  const [
+    { data: allocations, error: allocationsError },
+    { data: pointTransactions, error: pointsError },
+  ] = sellerIds.length
+    ? await Promise.all([
+        admin
+          .from("seller_allocation_inventory")
+          .select(
+            "seller_id, allocated_quantity, activated_quantity, pending_quantity, remaining_quantity",
+          )
+          .in("seller_id", sellerIds),
+        admin
+          .from("point_transactions")
+          .select("seller_id, type, points")
+          .in("seller_id", sellerIds),
+      ])
+    : [
+        { data: [], error: null },
+        { data: [], error: null },
+      ];
 
-  const { data: pointTransactions } = sellerIds.length
-    ? await admin
-        .from("point_transactions")
-        .select("seller_id, type, points")
-        .in("seller_id", sellerIds)
-    : { data: [] };
+  if (allocationsError || pointsError) {
+    const message = allocationsError?.message ?? pointsError?.message;
+    return NextResponse.json(
+      { error: `Export impossible : ${message}` },
+      { status: 500 },
+    );
+  }
 
   const rows = (sellers ?? []).map((seller) => {
-    const settled = (settlements ?? [])
-      .filter((row) => row.seller_id === seller.id)
-      .reduce((total, row) => total + Number(row.amount_usd), 0);
+    const sellerAllocations = (allocations ?? []).filter(
+      (row) => row.seller_id === seller.id,
+    );
     const transactions = (pointTransactions ?? []).filter(
       (row) => row.seller_id === seller.id,
+    );
+    const allocated = sellerAllocations.reduce(
+      (total, row) => total + Number(row.allocated_quantity),
+      0,
+    );
+    const activated = sellerAllocations.reduce(
+      (total, row) => total + Number(row.activated_quantity),
+      0,
+    );
+    const pending = sellerAllocations.reduce(
+      (total, row) => total + Number(row.pending_quantity),
+      0,
+    );
+    const remaining = sellerAllocations.reduce(
+      (total, row) => total + Number(row.remaining_quantity),
+      0,
     );
     const paid = transactions
       .filter((row) => row.type === "payout")
@@ -58,10 +89,12 @@ export async function GET() {
       seller.display_name ?? "",
       seller.id,
       seller.is_active ? "Oui" : "Non",
-      `${Number(seller.unsettled_cash ?? 0).toFixed(2)} USD`,
-      `${Number(seller.max_unsettled_cash ?? 0).toFixed(2)} USD`,
-      `${settled.toFixed(2)} USD`,
+      allocated,
+      activated,
+      pending,
+      remaining,
       `${Number(seller.points_balance ?? 0).toFixed(2)} pts`,
+      `${Number(seller.points_debt ?? 0).toFixed(2)} pts`,
       `${paid.toFixed(2)} pts`,
       `${adjustments.toFixed(2)} pts`,
     ];
@@ -75,7 +108,7 @@ export async function GET() {
 
   pdf.setFont("helvetica", "bold");
   pdf.setFontSize(16);
-  pdf.text("Aviator Music - Export comptable vendeurs", 14, 16);
+  pdf.text("Aviator Music - Stocks attribués aux vendeurs", 14, 16);
   pdf.setFont("helvetica", "normal");
   pdf.setFontSize(9);
   pdf.text(
@@ -90,10 +123,12 @@ export async function GET() {
       "Nom",
       "ID",
       "Actif",
-      "Cash non reversé",
-      "Plafond",
-      "Cash reversé",
+      "Attribués",
+      "Activés",
+      "En attente",
+      "Restants",
       "Points disponibles",
+      "Dette de points",
       "Points payés",
       "Ajustements",
     ]],
@@ -122,7 +157,7 @@ export async function GET() {
     headers: {
       "Content-Type": "application/pdf",
       "Content-Disposition":
-        'attachment; filename="vendeurs-comptabilite.pdf"',
+        'attachment; filename="stocks-vendeurs.pdf"',
       "Cache-Control": "no-store",
     },
   });

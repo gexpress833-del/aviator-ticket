@@ -2,86 +2,109 @@
 
 import { requireRole } from "@/lib/auth/guards";
 
-export type ScanResolvedTicket = {
-  found: boolean;
-  status: "not_found" | "valid" | "used" | "pending" | "cancelled" | "refunded";
-  ticket_id?: string;
-  ticket_code?: string;
-  qr_token?: string;
-  payment_confirmed?: boolean;
-  buyer_name?: string | null;
-  tier_name?: string;
-  event_name?: string;
-  used_at?: string | null;
-  verified_by?: string | null;
+export type ScanEventState = {
+  event_id: string;
+  event_name: string;
+  scan_enabled: boolean;
 };
 
-export async function resolveTicket(input: string) {
-  const { supabase, profile } = await requireRole([
-    "verificateur",
-    "admin",
-  ]);
+export type TicketScanResponse = {
+  outcome: "valid" | "used" | "invalid" | "not_found" | "scan_locked";
+  event_id?: string;
+  event_name?: string;
+  scan_enabled?: boolean;
+  ticket_code?: string;
+  status?: string;
+  used_at?: string | null;
+};
 
-  const normalized = input.trim();
-  if (!normalized) {
-    throw new Error("Saisissez un code billet ou scannez un QR.");
-  }
+type ScanStatusResponse = {
+  outcome: "scan_status";
+  events: ScanEventState[];
+};
 
-  const { data, error } = await supabase.rpc("resolve_ticket_for_scan", {
-    p_input: normalized,
-  });
+type ScanRpcResponse = TicketScanResponse | ScanStatusResponse;
 
-  if (error) {
-    throw new Error(`Impossible de lire le billet : ${error.message}`);
-  }
+function isScanEventState(value: unknown): value is ScanEventState {
+  if (!value || typeof value !== "object") return false;
+  const event = value as Record<string, unknown>;
 
-  return {
-    ticket: data as ScanResolvedTicket,
-    verifierId: profile.id,
-  };
+  return typeof event.event_id === "string"
+    && typeof event.event_name === "string"
+    && typeof event.scan_enabled === "boolean";
 }
 
-export async function verifyScannedTicket(qrToken: string) {
-  const { supabase, profile } = await requireRole([
-    "verificateur",
-    "admin",
-  ]);
+function isScanRpcResponse(value: unknown): value is ScanRpcResponse {
+  if (!value || typeof value !== "object") return false;
+  const response = value as Record<string, unknown>;
 
-  if (!qrToken.trim()) {
-    throw new Error("Jeton billet requis.");
+  if (response.outcome === "scan_status") {
+    return Array.isArray(response.events)
+      && response.events.every(isScanEventState);
   }
 
+  const isTicketOutcome = [
+    "valid",
+    "used",
+    "invalid",
+    "not_found",
+    "scan_locked",
+  ].includes(String(response.outcome));
+  if (!isTicketOutcome) return false;
+
+  return (response.event_id === undefined
+      || typeof response.event_id === "string")
+    && (response.event_name === undefined
+      || typeof response.event_name === "string")
+    && (response.scan_enabled === undefined
+      || typeof response.scan_enabled === "boolean")
+    && (response.ticket_code === undefined
+      || typeof response.ticket_code === "string")
+    && (response.status === undefined
+      || typeof response.status === "string")
+    && (response.used_at === undefined
+      || response.used_at === null
+      || typeof response.used_at === "string");
+}
+
+async function callVerifyTicket(input: string | null) {
+  const { supabase } = await requireRole(["verificateur", "admin"]);
   const { data, error } = await supabase.rpc("verify_ticket", {
-    p_qr_token: qrToken.trim(),
+    p_input: input,
   });
 
   if (error) {
-    const message = error.message.toLowerCase();
-
-    if (message.includes("not found")) {
-      return { outcome: "not_found" as const };
-    }
-
-    if (
-      message.includes("already") ||
-      message.includes("not valid")
-    ) {
-      const resolution = await resolveTicket(qrToken);
-      return {
-        outcome: "invalid" as const,
-        ticket: resolution.ticket,
-      };
-    }
-
-    throw new Error(`Erreur de vérification : ${error.message}`);
+    throw new Error(`Impossible de vérifier le scan : ${error.message}`);
   }
 
-  const resolution = await resolveTicket(qrToken);
+  if (!isScanRpcResponse(data)) {
+    throw new Error("Réponse inattendue du service de vérification.");
+  }
 
-  return {
-    outcome: "valid" as const,
-    ticketId: data as string,
-    ticket: resolution.ticket,
-    verifierId: profile.id,
-  };
+  return data;
+}
+
+export async function getScanStates() {
+  const result = await callVerifyTicket(null);
+
+  if (result.outcome !== "scan_status") {
+    throw new Error("Le service n'a pas retourné l'état des événements.");
+  }
+
+  return result.events;
+}
+
+export async function verifyScannedTicket(input: string) {
+  const normalized = input.trim();
+  if (!normalized) {
+    throw new Error("Code billet ou QR requis.");
+  }
+
+  const result = await callVerifyTicket(normalized);
+
+  if (result.outcome === "scan_status") {
+    throw new Error("Réponse d'état reçue à la place du résultat du billet.");
+  }
+
+  return result;
 }

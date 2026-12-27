@@ -26,12 +26,18 @@ async function purchaseTicket(formData: FormData) {
   const buyerName = String(formData.get("buyer_name") ?? "").trim();
   const buyerPhone = String(formData.get("buyer_phone") ?? "").trim();
 
-  if (!tierId || !eventId || !buyerName || !buyerPhone) {
+  if (
+    !tierId
+    || !eventId
+    || !buyerName
+    || !buyerPhone
+    || buyerName.length > 120
+    || buyerPhone.length > 40
+  ) {
     redirect("/?error=purchase");
   }
 
   let paymentReference: string;
-  let redirectUrl: string | undefined;
 
   try {
     const payment = await initiatePayment({
@@ -41,17 +47,12 @@ async function purchaseTicket(formData: FormData) {
       buyerPhone,
     });
     paymentReference = payment.reference;
-    redirectUrl = payment.redirectUrl;
   } catch (error) {
     console.error("[payment] Initiation failed", error);
     redirect("/?error=purchase");
   }
 
-  if (redirectUrl) {
-    redirect(redirectUrl);
-  }
-
-  redirect(`/payments/mock/${paymentReference}`);
+  redirect(`/payments/mock/${encodeURIComponent(paymentReference)}`);
 }
 
 type HomeProps = {
@@ -66,6 +67,9 @@ type HomeAccount = {
 
 export default async function Home({ searchParams }: HomeProps) {
   const { error } = await searchParams;
+  const configuredPaymentMode = process.env.PAYMENT_MODE?.trim().toLowerCase();
+  const mockPaymentsEnabled =
+    !configuredPaymentMode || configuredPaymentMode === "mock";
   const supabase = await createClient();
   let accountLink = { label: "Connexion", href: "/login" };
   let accountProfile: HomeAccount | null = null;
@@ -123,8 +127,8 @@ export default async function Home({ searchParams }: HomeProps) {
 
   const { data: tiers } = event
     ? await supabase
-        .from("ticket_tiers")
-        .select("id, name, price_usd, total_quota, sold_count")
+        .from("public_ticket_tier_availability")
+        .select("id, name, price_usd, total_quota, sold_count, public_remaining")
         .eq("event_id", event.id)
         .order("name")
     : { data: [] };
@@ -139,7 +143,7 @@ export default async function Home({ searchParams }: HomeProps) {
       priceUsd: Number(tier.price_usd),
       totalQuota,
       soldCount,
-      remaining: Math.max(totalQuota - soldCount, 0),
+      remaining: Number(tier.public_remaining),
     };
   });
   const totalQuota = ticketTiers.reduce(
@@ -583,7 +587,7 @@ export default async function Home({ searchParams }: HomeProps) {
             </div>
 
             <div id="reservation" className="scroll-mt-28">
-              {process.env.PAYMENT_MODE === "live" ? (
+              {!mockPaymentsEnabled ? (
                 <div className="rounded-[2rem] border border-amber-200/20 bg-amber-300/10 p-6 text-amber-100 sm:p-8">
                   Le paiement live est temporairement désactivé.
                 </div>

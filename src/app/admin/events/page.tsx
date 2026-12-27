@@ -22,6 +22,7 @@ import { requireRole } from "@/lib/auth/guards";
 import {
   createEvent,
   createTier,
+  setEventScanEnabled,
   updateEvent,
   updateTier,
 } from "./actions";
@@ -43,7 +44,7 @@ export default async function EventsAdminPage() {
 
   const { data: events, error: eventsError } = await supabase
     .from("events")
-    .select("id, name, location, description, starts_at, status")
+    .select("id, name, location, description, starts_at, status, scan_enabled")
     .order("starts_at", { ascending: true, nullsFirst: false });
 
   if (eventsError) {
@@ -194,23 +195,57 @@ export default async function EventsAdminPage() {
                     {event.name}
                   </CardTitle>
                 </div>
-                <Badge
-                  variant={event.status === "published" ? "default" : "outline"}
-                  className={
-                    event.status === "published"
-                      ? "rounded-full bg-emerald-700 px-3 py-1"
-                      : "rounded-full px-3 py-1"
-                  }
-                >
-                  {event.status === "published"
-                    ? "Publié"
-                    : event.status === "draft"
-                      ? "Brouillon"
-                      : event.status === "cancelled"
-                        ? "Annulé"
-                        : "Terminé"}
-                </Badge>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge
+                    variant={event.status === "published" ? "default" : "outline"}
+                    className={
+                      event.status === "published"
+                        ? "rounded-full bg-emerald-700 px-3 py-1"
+                        : "rounded-full px-3 py-1"
+                    }
+                  >
+                    {event.status === "published"
+                      ? "Publié"
+                      : event.status === "draft"
+                        ? "Brouillon"
+                        : event.status === "cancelled"
+                          ? "Annulé"
+                          : "Terminé"}
+                  </Badge>
+                  <Badge
+                    variant={event.scan_enabled ? "default" : "destructive"}
+                    className={
+                      event.scan_enabled
+                        ? "rounded-full bg-emerald-700 px-3 py-1"
+                        : "rounded-full px-3 py-1"
+                    }
+                  >
+                    {event.scan_enabled ? "Scan ouvert" : "Scan verrouillé"}
+                  </Badge>
+                  <form action={setEventScanEnabled}>
+                    <input type="hidden" name="event_id" value={event.id} />
+                    <input
+                      type="hidden"
+                      name="scan_enabled"
+                      value={event.scan_enabled ? "false" : "true"}
+                    />
+                    <Button
+                      type="submit"
+                      variant={event.scan_enabled ? "destructive" : "outline"}
+                      disabled={
+                        !event.scan_enabled && event.status !== "published"
+                      }
+                    >
+                      {event.scan_enabled ? "Fermer le scan" : "Ouvrir le scan"}
+                    </Button>
+                  </form>
+                </div>
               </div>
+              {!event.scan_enabled && event.status !== "published" ? (
+                <p className="mt-3 text-xs text-zinc-500">
+                  Publiez l&apos;événement avant d&apos;ouvrir le scan.
+                </p>
+              ) : null}
             </CardHeader>
             <CardContent className="space-y-8 p-5 sm:p-6">
               <form

@@ -2,6 +2,7 @@ import QRCode from "qrcode";
 import { NextResponse } from "next/server";
 
 import { createAdminClient } from "@/lib/supabase/admin";
+import { hasConfirmedPaymentForTicket } from "@/lib/payments/ticket-activation";
 
 export async function GET(
   request: Request,
@@ -22,7 +23,9 @@ export async function GET(
 
   const { data: ticket, error } = await admin
     .from("tickets")
-    .select("ticket_code, qr_token")
+    .select(
+      "ticket_code, qr_token, seller_id, status, payment_confirmed, ticket_tiers(price_usd)",
+    )
     .eq("id", ticketId)
     .maybeSingle();
 
@@ -36,6 +39,28 @@ export async function GET(
   if (ticket.qr_token !== token) {
     return NextResponse.json(
       { error: "Jeton billet invalide." },
+      { status: 403 },
+    );
+  }
+
+  if (ticket.seller_id !== null) {
+    return NextResponse.json(
+      { error: "Les billets vendeur utilisent un code unique, sans QR." },
+      { status: 403 },
+    );
+  }
+
+  const tier = Array.isArray(ticket.ticket_tiers)
+    ? ticket.ticket_tiers[0]
+    : ticket.ticket_tiers;
+  if (
+    !tier
+    || !["valid", "used"].includes(ticket.status)
+    || !ticket.payment_confirmed
+    || !(await hasConfirmedPaymentForTicket(ticketId, Number(tier.price_usd)))
+  ) {
+    return NextResponse.json(
+      { error: "Le billet n'est pas activé par un paiement confirmé." },
       { status: 403 },
     );
   }

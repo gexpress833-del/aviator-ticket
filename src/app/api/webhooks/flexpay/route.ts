@@ -6,10 +6,7 @@ export async function POST(request: Request) {
   try {
     const payload = (await request.json()) as {
       reference?: string;
-      outcome?: "success" | "failed" | "cancelled";
-      code?: string | number;
-      orderNumber?: string;
-      provider_reference?: string;
+      outcome?: "success" | "failed" | "expired" | "cancelled";
     };
     const result = await handleWebhook(payload);
 
