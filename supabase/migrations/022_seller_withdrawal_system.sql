@@ -1,0 +1,466 @@
+create table public.seller_withdrawal_methods (
+  id uuid primary key default gen_random_uuid(),
+  currency text not null check (currency in ('USD', 'CDF')),
+  label text not null check (length(trim(label)) between 1 and 120),
+  provider_code text not null check (length(trim(provider_code)) between 1 and 120),
+  instructions text,
+  is_active boolean not null default true,
+  created_at timestamptz not null default timezone('utc', now()),
+  updated_at timestamptz not null default timezone('utc', now()),
+  constraint seller_withdrawal_methods_unique_currency_provider
+    unique (currency, provider_code)
+);
+
+create table public.seller_withdrawal_requests (
+  id uuid primary key default gen_random_uuid(),
+  seller_id uuid not null references public.profiles(id) on delete restrict,
+  wallet_id uuid not null,
+  currency text not null check (currency in ('USD', 'CDF')),
+  payout_method_id uuid not null references public.seller_withdrawal_methods(id) on delete restrict,
+  amount numeric(18, 2) not null check (amount > 0 and amount = round(amount, 2)),
+  recipient_details jsonb not null default '{}'::jsonb
+    check (jsonb_typeof(recipient_details) = 'object'),
+  status text not null default 'pending'
+    check (status in ('pending', 'approved', 'rejected', 'processing', 'paid', 'failed', 'cancelled')),
+  external_reference text,
+  proof_note text,
+  rejection_reason text,
+  reviewed_by uuid references public.profiles(id) on delete restrict,
+  reviewed_at timestamptz,
+  paid_at timestamptz,
+  idempotency_key text not null unique
+    check (length(trim(idempotency_key)) between 1 and 200),
+  created_at timestamptz not null default timezone('utc', now()),
+  updated_at timestamptz not null default timezone('utc', now()),
+  constraint withdrawal_request_wallet_currency_fk
+    foreign key (wallet_id, seller_id, currency)
+    references public.seller_wallets(id, seller_id, currency)
+    on delete restrict
+);
+
+create index seller_withdrawal_requests_seller_created_idx
+  on public.seller_withdrawal_requests(seller_id, created_at desc);
+create index seller_withdrawal_requests_status_created_idx
+  on public.seller_withdrawal_requests(status, created_at desc);
+create index seller_withdrawal_methods_currency_active_idx
+  on public.seller_withdrawal_methods(currency, is_active);
+
+alter table public.seller_withdrawal_methods enable row level security;
+alter table public.seller_withdrawal_requests enable row level security;
+
+drop policy if exists "Withdrawal methods readable by active authenticated users"
+  on public.seller_withdrawal_methods;
+create policy "Withdrawal methods readable by active authenticated users"
+on public.seller_withdrawal_methods
+for select
+to authenticated
+using (
+  public.is_admin()
+  or (is_active and public.has_profile_role('vendeur'))
+);
+
+drop policy if exists "Sellers read own withdrawal requests"
+  on public.seller_withdrawal_requests;
+create policy "Sellers read own withdrawal requests"
+on public.seller_withdrawal_requests
+for select
+to authenticated
+using (
+  (seller_id = auth.uid() and public.has_profile_role('vendeur'))
+  or public.is_admin()
+);
+
+revoke all on table public.seller_withdrawal_methods
+  from public, anon, authenticated, service_role;
+grant select on table public.seller_withdrawal_methods
+  to authenticated, service_role;
+
+revoke all on table public.seller_withdrawal_requests
+  from public, anon, authenticated, service_role;
+grant select on table public.seller_withdrawal_requests
+  to authenticated, service_role;
+
+create or replace function public.admin_upsert_withdrawal_method(
+  p_method_id uuid,
+  p_currency text,
+  p_label text,
+  p_provider_code text,
+  p_instructions text,
+  p_is_active boolean
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_admin public.profiles%rowtype;
+  v_method_id uuid;
+begin
+  if auth.uid() is null then raise exception 'Authentication required'; end if;
+  select * into v_admin from public.profiles where id = auth.uid() for share;
+  if not found or not v_admin.is_active or v_admin.role <> 'admin' then
+    raise exception 'Active admin role required';
+  end if;
+  if p_currency not in ('USD', 'CDF') then raise exception 'Invalid currency'; end if;
+  if nullif(trim(p_label), '') is null or length(trim(p_label)) > 120 then
+    raise exception 'Valid label required';
+  end if;
+  if nullif(trim(p_provider_code), '') is null or length(trim(p_provider_code)) > 120 then
+    raise exception 'Valid provider code required';
+  end if;
+
+  if p_method_id is null then
+    insert into public.seller_withdrawal_methods (
+      currency, label, provider_code, instructions, is_active
+    )
+    values (
+      p_currency,
+      trim(p_label),
+      trim(p_provider_code),
+      nullif(trim(coalesce(p_instructions, '')), ''),
+      coalesce(p_is_active, true)
+    )
+    returning id into v_method_id;
+  else
+    update public.seller_withdrawal_methods
+    set currency = p_currency,
+        label = trim(p_label),
+        provider_code = trim(p_provider_code),
+        instructions = nullif(trim(coalesce(p_instructions, '')), ''),
+        is_active = coalesce(p_is_active, true),
+        updated_at = timezone('utc', now())
+    where id = p_method_id
+    returning id into v_method_id;
+    if v_method_id is null then raise exception 'Withdrawal method not found'; end if;
+  end if;
+
+  insert into public.audit_logs(actor_id, action, entity_type, entity_id, metadata)
+  values (
+    v_admin.id,
+    'withdrawal_method_upserted',
+    'withdrawal_method',
+    v_method_id,
+    jsonb_build_object('currency', p_currency, 'provider_code', trim(p_provider_code), 'is_active', coalesce(p_is_active, true))
+  );
+
+  return v_method_id;
+end;
+$$;
+
+revoke all on function public.admin_upsert_withdrawal_method(uuid, text, text, text, text, boolean)
+  from public, anon, authenticated, service_role;
+grant execute on function public.admin_upsert_withdrawal_method(uuid, text, text, text, text, boolean)
+  to authenticated;
+
+create or replace function public.submit_seller_withdrawal(
+  p_currency text,
+  p_payout_method_id uuid,
+  p_amount numeric,
+  p_recipient_details jsonb,
+  p_idempotency_key text
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_seller public.profiles%rowtype;
+  v_wallet public.seller_wallets%rowtype;
+  v_method public.seller_withdrawal_methods%rowtype;
+  v_request public.seller_withdrawal_requests%rowtype;
+  v_amount numeric(18, 2);
+  v_key text;
+  v_request_id uuid;
+  v_reserve_entry_id uuid;
+begin
+  if auth.uid() is null then raise exception 'Authentication required'; end if;
+  select * into v_seller from public.profiles where id = auth.uid() for share;
+  if not found or not v_seller.is_active or v_seller.role <> 'vendeur' then
+    raise exception 'Active seller role required';
+  end if;
+  if p_currency not in ('USD', 'CDF') then raise exception 'Invalid currency'; end if;
+  if p_amount is null or p_amount <= 0 or p_amount <> round(p_amount, 2)
+    or p_amount > 9999999999999999.99 then
+    raise exception 'Amount must be positive and exact to two decimals';
+  end if;
+  if p_recipient_details is null or jsonb_typeof(p_recipient_details) <> 'object'
+    or p_recipient_details = '{}'::jsonb then
+    raise exception 'Recipient details are required';
+  end if;
+  v_key := nullif(trim(p_idempotency_key), '');
+  if v_key is null or length(v_key) > 200 then raise exception 'Idempotency key required'; end if;
+
+  perform pg_advisory_xact_lock(hashtextextended(v_key, 0));
+
+  select * into v_request
+  from public.seller_withdrawal_requests
+  where idempotency_key = v_key
+  for update;
+  if found then
+    if v_request.seller_id <> v_seller.id
+      or v_request.currency <> p_currency
+      or v_request.payout_method_id <> p_payout_method_id
+      or v_request.amount <> p_amount
+      or v_request.recipient_details <> p_recipient_details then
+      raise exception 'Idempotency key was used for another withdrawal';
+    end if;
+    return v_request.id;
+  end if;
+
+  select * into v_method
+  from public.seller_withdrawal_methods
+  where id = p_payout_method_id
+  for update;
+  if not found or not v_method.is_active or v_method.currency <> p_currency then
+    raise exception 'Active payout method not found for this currency';
+  end if;
+
+  select * into v_wallet
+  from public.seller_wallets
+  where seller_id = v_seller.id and currency = p_currency
+  for update;
+  if not found then raise exception 'Seller wallet is not initialized'; end if;
+
+  v_amount := p_amount::numeric(18, 2);
+  if v_wallet.available_balance < v_amount then
+    raise exception 'Available balance is insufficient';
+  end if;
+
+  update public.seller_wallets
+  set available_balance = available_balance - v_amount,
+      reserved_balance = reserved_balance + v_amount,
+      updated_at = timezone('utc', now())
+  where id = v_wallet.id;
+
+  insert into public.seller_withdrawal_requests (
+    seller_id, wallet_id, currency, payout_method_id, amount,
+    recipient_details, status, idempotency_key
+  )
+  values (
+    v_seller.id, v_wallet.id, p_currency, p_payout_method_id, v_amount,
+    p_recipient_details, 'pending', v_key
+  )
+  returning id into v_request_id;
+
+  insert into public.wallet_ledger_entries (
+    wallet_id, seller_id, currency, entry_type, amount, direction,
+    idempotency_key, reference_type, reference_id, is_simulated, metadata
+  )
+  values (
+    v_wallet.id, v_seller.id, p_currency, 'withdrawal_reserve', v_amount, 'debit',
+    'withdrawal-reserve:' || v_request_id::text,
+    'withdrawal_request', v_request_id, false,
+    jsonb_build_object('idempotency_key', v_key, 'payout_method_id', p_payout_method_id)
+  )
+  returning id into v_reserve_entry_id;
+
+  update public.seller_withdrawal_requests
+  set updated_at = timezone('utc', now())
+  where id = v_request_id;
+
+  insert into public.audit_logs(actor_id, action, entity_type, entity_id, metadata)
+  values (
+    v_seller.id,
+    'seller_withdrawal_requested',
+    'withdrawal_request',
+    v_request_id,
+    jsonb_build_object('currency', p_currency, 'amount', v_amount, 'wallet_id', v_wallet.id, 'ledger_entry_id', v_reserve_entry_id)
+  );
+
+  return v_request_id;
+end;
+$$;
+
+revoke all on function public.submit_seller_withdrawal(text, uuid, numeric, jsonb, text)
+  from public, anon, authenticated, service_role;
+grant execute on function public.submit_seller_withdrawal(text, uuid, numeric, jsonb, text)
+  to authenticated;
+
+create or replace function public.admin_process_seller_withdrawal(
+  p_request_id uuid,
+  p_action text,
+  p_reason text default null,
+  p_external_reference text default null,
+  p_proof_note text default null
+)
+returns text
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_admin public.profiles%rowtype;
+  v_request public.seller_withdrawal_requests%rowtype;
+  v_wallet public.seller_wallets%rowtype;
+  v_reserve_entry public.wallet_ledger_entries%rowtype;
+  v_entry_id uuid;
+  v_action text;
+  v_release boolean := false;
+  v_new_status text;
+begin
+  if auth.uid() is null then raise exception 'Authentication required'; end if;
+  select * into v_admin from public.profiles where id = auth.uid() for share;
+  if not found or not v_admin.is_active or v_admin.role <> 'admin' then
+    raise exception 'Active admin role required';
+  end if;
+  v_action := lower(trim(p_action));
+
+  select * into v_request
+  from public.seller_withdrawal_requests
+  where id = p_request_id
+  for update;
+  if not found then raise exception 'Withdrawal request not found'; end if;
+
+  select * into v_wallet
+  from public.seller_wallets
+  where id = v_request.wallet_id
+    and seller_id = v_request.seller_id
+    and currency = v_request.currency
+  for update;
+  if not found then raise exception 'Withdrawal wallet not found'; end if;
+
+  if v_request.status = 'pending'
+    and v_action in ('approve', 'reject', 'cancel') then
+    v_new_status := case v_action
+      when 'approve' then 'approved'
+      when 'reject' then 'rejected'
+      when 'cancel' then 'cancelled'
+    end;
+    v_release := v_action in ('reject', 'cancel');
+  elsif v_request.status = 'approved'
+    and v_action in ('process', 'cancel') then
+    v_new_status := case v_action
+      when 'process' then 'processing'
+      when 'cancel' then 'cancelled'
+    end;
+    v_release := v_action = 'cancel';
+  elsif v_request.status = 'processing'
+    and v_action in ('paid', 'failed') then
+    v_new_status := v_action;
+    v_release := v_action = 'failed';
+  else
+    raise exception 'Invalid withdrawal transition';
+  end if;
+
+  if v_action = 'reject' and nullif(trim(coalesce(p_reason, '')), '') is null then
+    raise exception 'Rejection reason required';
+  end if;
+  if v_action in ('paid', 'failed', 'cancel') and v_action = 'failed'
+    and nullif(trim(coalesce(p_reason, '')), '') is null then
+    raise exception 'Failure reason required';
+  end if;
+  if v_action = 'paid'
+    and (
+      nullif(trim(coalesce(p_external_reference, '')), '') is null
+      or nullif(trim(coalesce(p_proof_note, '')), '') is null
+    ) then
+    raise exception 'External reference and proof note required';
+  end if;
+
+  if v_release then
+    if v_wallet.reserved_balance < v_request.amount then
+      raise exception 'Reserved balance is insufficient';
+    end if;
+    update public.seller_wallets
+    set reserved_balance = reserved_balance - v_request.amount,
+        available_balance = available_balance + v_request.amount,
+        updated_at = timezone('utc', now())
+    where id = v_wallet.id;
+
+    select * into v_reserve_entry
+    from public.wallet_ledger_entries
+    where reference_type = 'withdrawal_request'
+      and reference_id = v_request.id
+      and entry_type = 'withdrawal_reserve'
+    for update;
+    if not found then raise exception 'Withdrawal reserve entry not found'; end if;
+
+    insert into public.wallet_ledger_entries (
+      wallet_id, seller_id, currency, entry_type, amount, direction,
+      idempotency_key, reference_type, reference_id, related_entry_id,
+      is_simulated, metadata
+    )
+    values (
+      v_wallet.id, v_request.seller_id, v_request.currency, 'withdrawal_release',
+      v_request.amount, 'credit',
+      'withdrawal-release:' || v_request.id::text,
+      'withdrawal_request', v_request.id, v_reserve_entry.id,
+      false,
+      jsonb_build_object('action', v_action, 'reason', nullif(trim(coalesce(p_reason, '')), ''))
+    )
+    returning id into v_entry_id;
+  elsif v_action = 'paid' then
+    if v_wallet.reserved_balance < v_request.amount then
+      raise exception 'Reserved balance is insufficient';
+    end if;
+    update public.seller_wallets
+    set reserved_balance = reserved_balance - v_request.amount,
+        withdrawn_total = withdrawn_total + v_request.amount,
+        updated_at = timezone('utc', now())
+    where id = v_wallet.id;
+
+    select * into v_reserve_entry
+    from public.wallet_ledger_entries
+    where reference_type = 'withdrawal_request'
+      and reference_id = v_request.id
+      and entry_type = 'withdrawal_reserve'
+    for update;
+    if not found then raise exception 'Withdrawal reserve entry not found'; end if;
+
+    insert into public.wallet_ledger_entries (
+      wallet_id, seller_id, currency, entry_type, amount, direction,
+      idempotency_key, reference_type, reference_id, related_entry_id,
+      is_simulated, metadata
+    )
+    values (
+      v_wallet.id, v_request.seller_id, v_request.currency, 'withdrawal_debit',
+      v_request.amount, 'debit',
+      'withdrawal-debit:' || v_request.id::text,
+      'withdrawal_request', v_request.id, v_reserve_entry.id,
+      false,
+      jsonb_build_object(
+        'external_reference', trim(p_external_reference),
+        'proof_note', trim(p_proof_note)
+      )
+    )
+    returning id into v_entry_id;
+  end if;
+
+  update public.seller_withdrawal_requests
+  set status = v_new_status,
+      rejection_reason = case when v_action = 'reject' then trim(p_reason) else rejection_reason end,
+      external_reference = case when v_action = 'paid' then trim(p_external_reference) else external_reference end,
+      proof_note = case when v_action = 'paid' then trim(p_proof_note) else proof_note end,
+      reviewed_by = v_admin.id,
+      reviewed_at = timezone('utc', now()),
+      paid_at = case when v_action = 'paid' then timezone('utc', now()) else paid_at end,
+      updated_at = timezone('utc', now())
+  where id = v_request.id;
+
+  insert into public.audit_logs(actor_id, action, entity_type, entity_id, metadata)
+  values (
+    v_admin.id,
+    'seller_withdrawal_' || v_action,
+    'withdrawal_request',
+    v_request.id,
+    jsonb_build_object(
+      'previous_status', v_request.status,
+      'new_status', v_new_status,
+      'currency', v_request.currency,
+      'amount', v_request.amount,
+      'ledger_entry_id', v_entry_id
+    )
+  );
+
+  return v_new_status;
+end;
+$$;
+
+revoke all on function public.admin_process_seller_withdrawal(uuid, text, text, text, text)
+  from public, anon, authenticated, service_role;
+grant execute on function public.admin_process_seller_withdrawal(uuid, text, text, text, text)
+  to authenticated;
+
+grant usage on schema public to authenticated, service_role;

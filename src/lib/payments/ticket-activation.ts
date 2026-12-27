@@ -1,16 +1,21 @@
 import "server-only";
 
 import { createAdminClient } from "@/lib/supabase/admin";
+import {
+  parseMoneyToMinorUnits,
+  type WalletCurrency,
+} from "@/lib/wallets/format-money";
 
 export async function hasConfirmedPaymentForTicket(
   ticketId: string,
-  ticketAmountUsd: number,
+  ticketTotalPrice: string,
+  currency: WalletCurrency,
 ) {
   const admin = createAdminClient();
   const { data: payment, error } = await admin
     .from("payment_attempts")
     .select(
-      "reference, order_number, provider_reference, amount_usd, currency",
+      "reference, order_number, provider_reference, total_price, currency",
     )
     .eq("ticket_id", ticketId)
     .eq("status", "success")
@@ -27,7 +32,8 @@ export async function hasConfirmedPaymentForTicket(
       && payment.reference.trim()
       && payment.order_number?.trim()
       && payment.provider_reference?.trim()
-      && payment.currency === "USD"
-      && Number(payment.amount_usd) === ticketAmountUsd,
+      && payment.currency === currency
+      && parseMoneyToMinorUnits(payment.total_price)
+        === parseMoneyToMinorUnits(ticketTotalPrice),
   );
 }

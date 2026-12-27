@@ -5,11 +5,17 @@ import { ArrowLeft, ArrowRight, Check, CreditCard, Ticket, UserRound } from "luc
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  formatWalletAmount,
+  parseMoneyToMinorUnits,
+  type WalletCurrency,
+} from "@/lib/wallets/format-money";
 
 export type TicketOption = {
   id: string;
   name: string;
-  priceUsd: number;
+  priceUsd: string;
+  priceCdf: string;
   totalQuota: number;
   soldCount: number;
   remaining: number;
@@ -36,17 +42,29 @@ export function TicketPurchaseFlow({
 }: TicketPurchaseFlowProps) {
   const [step, setStep] = useState(0);
   const [selectedTierId, setSelectedTierId] = useState(tiers[0]?.id ?? "");
+  const [currency, setCurrency] = useState<WalletCurrency>("USD");
   const [buyerName, setBuyerName] = useState("");
   const [buyerPhone, setBuyerPhone] = useState("");
   const [formError, setFormError] = useState("");
   const selectedTier = tiers.find((tier) => tier.id === selectedTierId);
+  const selectedPrice = selectedTier
+    ? currency === "USD"
+      ? selectedTier.priceUsd
+      : selectedTier.priceCdf
+    : "0.00";
   const progress = ((step + 1) / steps.length) * 100;
 
   function continueToNextStep() {
     setFormError("");
 
-    if (step === 0 && !selectedTier) {
-      setFormError("Choisis une catégorie de billet pour continuer.");
+    if (
+      step === 0
+      && (
+        !selectedTier
+        || parseMoneyToMinorUnits(selectedPrice) <= BigInt(0)
+      )
+    ) {
+      setFormError("Choisis une catégorie tarifée dans la devise sélectionnée.");
       return;
     }
 
@@ -153,27 +171,57 @@ export function TicketPurchaseFlow({
       <form action={action} className="mt-7">
         <input type="hidden" name="event_id" value={eventId} />
         <input type="hidden" name="tier_id" value={selectedTierId} />
+        <input type="hidden" name="currency" value={currency} />
         <input type="hidden" name="buyer_name" value={buyerName} />
         <input type="hidden" name="buyer_phone" value={buyerPhone} />
 
         {step === 0 ? (
-          <div className="grid gap-2">
-            <Label htmlFor="tier_id" className="font-semibold">
-              Catégorie de billet
-            </Label>
-            <select
-              id="tier_id"
-              value={selectedTierId}
-              onChange={(event) => setSelectedTierId(event.target.value)}
-              className="h-12 w-full rounded-xl border border-zinc-200 bg-white px-4 text-sm outline-none transition focus:border-red-500 focus:ring-2 focus:ring-red-500/15"
-            >
-              {tiers.map((tier) => (
-                <option key={tier.id} value={tier.id}>
-                  {tier.name} · {tier.priceUsd.toFixed(2)} USD ·{" "}
-                  {tier.remaining} place{tier.remaining > 1 ? "s" : ""}
-                </option>
-              ))}
-            </select>
+          <div className="grid gap-4">
+            <div className="grid gap-2">
+              <Label htmlFor="currency" className="font-semibold">
+                Devise
+              </Label>
+              <select
+                id="currency"
+                value={currency}
+                onChange={(event) => {
+                  if (event.target.value === "USD" || event.target.value === "CDF") {
+                    setCurrency(event.target.value);
+                  }
+                }}
+                className="h-12 w-full rounded-xl border border-zinc-200 bg-white px-4 text-sm outline-none transition focus:border-red-500 focus:ring-2 focus:ring-red-500/15"
+              >
+                <option value="USD">USD</option>
+                <option value="CDF">CDF</option>
+              </select>
+            </div>
+            <div className="grid gap-2">
+              <Label htmlFor="tier_id" className="font-semibold">
+                Catégorie de billet
+              </Label>
+              <select
+                id="tier_id"
+                value={selectedTierId}
+                onChange={(event) => setSelectedTierId(event.target.value)}
+                className="h-12 w-full rounded-xl border border-zinc-200 bg-white px-4 text-sm outline-none transition focus:border-red-500 focus:ring-2 focus:ring-red-500/15"
+              >
+                {tiers.map((tier) => {
+                  const price = currency === "USD" ? tier.priceUsd : tier.priceCdf;
+                  const priced = parseMoneyToMinorUnits(price) > BigInt(0);
+                  return (
+                    <option
+                      key={tier.id}
+                      value={tier.id}
+                      disabled={!priced}
+                    >
+                      {tier.name} ·{" "}
+                      {priced ? formatWalletAmount(price, currency) : "non tarifé"} ·{" "}
+                      {tier.remaining} place{tier.remaining > 1 ? "s" : ""}
+                    </option>
+                  );
+                })}
+              </select>
+            </div>
             {selectedTier ? (
               <p className="mt-2 text-sm leading-6 text-zinc-500">
                 {selectedTier.remaining} place
@@ -247,7 +295,9 @@ export function TicketPurchaseFlow({
               <div className="flex justify-between gap-4 py-3">
                 <dt className="text-sm font-bold">Total</dt>
                 <dd className="text-right font-black">
-                  {selectedTier?.priceUsd.toFixed(2)} USD
+                  {selectedTier
+                    ? formatWalletAmount(selectedPrice, currency)
+                    : "—"}
                 </dd>
               </div>
             </dl>

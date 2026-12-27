@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 
 import { requireRole } from "@/lib/auth/guards";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { assertMockPaymentsAvailable } from "@/lib/payments/payment-config";
 
 function textValue(formData: FormData, name: string) {
   return String(formData.get(name) ?? "").trim();
@@ -85,18 +86,26 @@ export async function setSellerAllocation(formData: FormData) {
 
 export async function initiateSellerPayment(formData: FormData) {
   const { supabase } = await requireRole(["vendeur"]);
+  assertMockPaymentsAvailable();
   const tierId = textValue(formData, "tier_id");
+  const currency = textValue(formData, "currency");
   const buyerName = textValue(formData, "buyer_name");
   const buyerPhone = textValue(formData, "buyer_phone");
 
-  if (!tierId || !buyerName || !buyerPhone) {
+  if (
+    !tierId
+    || !["USD", "CDF"].includes(currency)
+    || !buyerName
+    || !buyerPhone
+  ) {
     redirect("/vendeur?error=payment");
   }
 
   const { data, error } = await supabase.rpc(
-    "initiate_mock_seller_payment",
+    "initiate_multicurrency_mock_seller_payment",
     {
       p_tier_id: tierId,
+      p_currency: currency,
       p_buyer_name: buyerName,
       p_buyer_phone: buyerPhone,
     },
@@ -112,68 +121,67 @@ export async function initiateSellerPayment(formData: FormData) {
   redirect(`/payments/mock/${encodeURIComponent(result.reference)}`);
 }
 
-export async function paySellerPoints(formData: FormData) {
-  const { supabase } = await requireRole(["admin"]);
+export async function submitSellerWithdrawal(formData: FormData) {
+  const { supabase } = await requireRole(["vendeur"]);
+  const currency = textValue(formData, "currency");
+  const methodId = textValue(formData, "payout_method_id");
+  const amountText = textValue(formData, "amount");
+  const recipientName = textValue(formData, "recipient_name");
+  const recipientAccount = textValue(formData, "recipient_account");
 
-  const sellerId = textValue(formData, "seller_id");
-  const amount = Number(textValue(formData, "amount"));
-  const reason = textValue(formData, "reason");
-
-  if (!sellerId) {
-    throw new Error("Vendeur invalide.");
+  if (
+    !["USD", "CDF"].includes(currency)
+    || !methodId
+    || !amountText
+    || !recipientName
+    || !recipientAccount
+  ) {
+    redirect("/vendeur?error=withdrawal");
   }
 
+  const amount = Number(amountText);
   if (!Number.isFinite(amount) || amount <= 0) {
-    throw new Error("Le paiement de points doit être supérieur à zéro.");
+    redirect("/vendeur?error=withdrawal");
   }
 
-  if (!reason) {
-    throw new Error("Un motif est obligatoire.");
+  const { data: method, error: methodError } = await supabase
+    .from("seller_withdrawal_methods")
+    .select("currency, is_active, min_amount, max_amount")
+    .eq("id", methodId)
+    .maybeSingle();
+
+  if (
+    methodError
+    || !method
+    || !method.is_active
+    || method.currency !== currency
+    || amount < Number(method.min_amount)
+    || (
+      method.max_amount != null
+      && amount > Number(method.max_amount)
+    )
+  ) {
+    redirect("/vendeur?error=withdrawal");
   }
 
-  const { error } = await supabase.rpc("pay_seller_points", {
-    p_seller_id: sellerId,
+  const idempotencyKey =
+    `withdrawal:${crypto.randomUUID()}`;
+  const { error } = await supabase.rpc("submit_seller_withdrawal", {
+    p_currency: currency,
+    p_payout_method_id: methodId,
     p_amount: amount,
-    p_reason: reason,
+    p_recipient_details: {
+      recipient_name: recipientName,
+      recipient_account: recipientAccount,
+    },
+    p_idempotency_key: idempotencyKey,
   });
 
   if (error) {
-    throw new Error(`Paiement de points impossible : ${error.message}`);
+    console.error("[seller-withdrawal] Submission failed", error.message);
+    redirect("/vendeur?error=withdrawal");
   }
 
-  revalidatePath("/admin/sellers");
   revalidatePath("/vendeur");
-}
-
-export async function adjustSellerPoints(formData: FormData) {
-  const { supabase } = await requireRole(["admin"]);
-
-  const sellerId = textValue(formData, "seller_id");
-  const amount = Number(textValue(formData, "amount"));
-  const reason = textValue(formData, "reason");
-
-  if (!sellerId) {
-    throw new Error("Vendeur invalide.");
-  }
-
-  if (!Number.isFinite(amount) || amount === 0) {
-    throw new Error("Le montant d'ajustement ne peut pas être nul.");
-  }
-
-  if (!reason) {
-    throw new Error("Un motif obligatoire est requis pour l'ajustement.");
-  }
-
-  const { error } = await supabase.rpc("adjust_seller_points", {
-    p_seller_id: sellerId,
-    p_amount: amount,
-    p_reason: reason,
-  });
-
-  if (error) {
-    throw new Error(`Ajustement impossible : ${error.message}`);
-  }
-
-  revalidatePath("/admin/sellers");
-  revalidatePath("/vendeur");
+  redirect("/vendeur");
 }

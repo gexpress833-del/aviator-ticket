@@ -10,17 +10,39 @@ const required = [
   "SUPABASE_SERVICE_ROLE_KEY",
 ];
 const missing = required.filter((name) => !process.env[name]?.trim());
-const paymentMode = process.env.PAYMENT_MODE?.trim().toLowerCase() || "mock";
+const paymentMode = process.env.PAYMENT_MODE?.trim().toLowerCase();
+const allowedPaymentModes = ["mock", "flexpay_sandbox", "flexpay_live"];
+const productionMock = process.env.NODE_ENV === "production" && paymentMode === "mock";
+const realMode = ["flexpay_sandbox", "flexpay_live"].includes(paymentMode);
 const exposedSecretNames = Object.keys(process.env).filter((name) =>
   /^NEXT_PUBLIC_.*(SERVICE_ROLE|SECRET|PRIVATE|PASSWORD|TOKEN|AUTHORIZATION|FLEXPAY)/i.test(name),
 );
 
-if (missing.length || paymentMode !== "mock" || exposedSecretNames.length) {
+if (
+  missing.length
+  || !paymentMode
+  || !allowedPaymentModes.includes(paymentMode)
+  || productionMock
+  || realMode
+  || exposedSecretNames.length
+) {
   if (missing.length) {
     console.error(`Variables requises manquantes : ${missing.join(", ")}`);
   }
-  if (paymentMode !== "mock") {
-    console.error("PAYMENT_MODE doit rester à mock pour cette étape.");
+  if (!paymentMode) {
+    console.error("PAYMENT_MODE est obligatoire.");
+  } else if (!allowedPaymentModes.includes(paymentMode)) {
+    console.error(
+      `PAYMENT_MODE invalide : "${paymentMode}". Valeurs autorisées : ${allowedPaymentModes.join(", ")}.`,
+    );
+  }
+  if (productionMock) {
+    console.error("PAYMENT_MODE=mock est interdit lorsque NODE_ENV=production.");
+  }
+  if (realMode) {
+    console.error(
+      "Les modes FlexPay sont reconnus mais bloqués jusqu'à l'intégration officielle documentée.",
+    );
   }
   if (exposedSecretNames.length) {
     console.error(
@@ -79,7 +101,7 @@ try {
     console.error("Une valeur secrète apparaît dans les fichiers clients .next/static.");
     process.exitCode = 1;
   } else {
-    console.log("Configuration de déploiement valide : mode mock, secrets absents du client.");
+    console.log("Configuration de déploiement valide : mode mock hors production, secrets absents du client.");
   }
 } catch (error) {
   if (error?.code === "ENOENT") {

@@ -12,6 +12,10 @@ import {
 import { TicketActions } from "@/components/tickets/ticket-actions";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { hasConfirmedPaymentForTicket } from "@/lib/payments/ticket-activation";
+import {
+  formatWalletAmount,
+  isWalletCurrency,
+} from "@/lib/wallets/format-money";
 
 export const instant = false;
 
@@ -70,7 +74,7 @@ export default async function TicketPage({
   const { data: ticket, error } = await admin
     .from("tickets")
     .select(
-      "id, event_id, tier_id, seller_id, ticket_code, qr_token, status, payment_confirmed, buyer_name, buyer_phone, ticket_tiers(name, price_usd), events(name, location, starts_at)",
+      "id, event_id, tier_id, seller_id, ticket_code, qr_token, status, payment_confirmed, buyer_name, buyer_phone, currency, total_price, ticket_tiers(name), events(name, location, starts_at)",
     )
     .eq("id", ticketId)
     .maybeSingle();
@@ -86,10 +90,12 @@ export default async function TicketPage({
   const tier = Array.isArray(ticket.ticket_tiers)
     ? ticket.ticket_tiers[0]
     : ticket.ticket_tiers;
+  const currency = isWalletCurrency(ticket.currency) ? ticket.currency : null;
   if (
     !tier
+    || !currency
     || !["valid", "used", "cancelled", "refunded"].includes(ticket.status)
-    || !(await hasConfirmedPaymentForTicket(ticket.id, Number(tier.price_usd)))
+    || !(await hasConfirmedPaymentForTicket(ticket.id, ticket.total_price, currency))
   ) {
     notFound();
   }
@@ -184,7 +190,7 @@ export default async function TicketPage({
             <div className="flex justify-between gap-4">
               <dt className="text-muted-foreground">Prix</dt>
               <dd className="text-right">
-                {Number(tier?.price_usd ?? 0).toFixed(2)} USD
+                {formatWalletAmount(ticket.total_price, currency)}
               </dd>
             </div>
             <div className="flex justify-between gap-4">

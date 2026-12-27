@@ -14,7 +14,12 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import {
   confirmMockPayment,
   type PaymentOutcome,
-} from "@/lib/payments/flexpay";
+} from "@/lib/payments/mock-payments";
+import { assertMockPaymentsAvailable } from "@/lib/payments/payment-config";
+import {
+  formatWalletAmount,
+  isWalletCurrency,
+} from "@/lib/wallets/format-money";
 
 type MockPaymentPageProps = {
   params: Promise<{ reference: string }>;
@@ -107,8 +112,9 @@ export default async function MockPaymentPage({
   params,
   searchParams,
 }: MockPaymentPageProps) {
-  const configuredMode = process.env.PAYMENT_MODE?.trim().toLowerCase();
-  if (configuredMode && configuredMode !== "mock") {
+  try {
+    assertMockPaymentsAvailable();
+  } catch {
     notFound();
   }
 
@@ -119,7 +125,7 @@ export default async function MockPaymentPage({
   const { data: attempt, error } = await admin
     .from("payment_attempts")
     .select(
-      "id, reference, status, channel, amount_usd, ticket_id, buyer_name, buyer_phone",
+      "id, reference, status, channel, total_price, currency, ticket_id, buyer_name, buyer_phone",
     )
     .eq("reference", reference)
     .eq("provider", "mock")
@@ -131,6 +137,9 @@ export default async function MockPaymentPage({
 
   if (!attempt) {
     notFound();
+  }
+  if (!isWalletCurrency(attempt.currency)) {
+    throw new Error("La devise du paiement est invalide.");
   }
 
   const canSimulate = attempt.status === "pending";
@@ -187,7 +196,7 @@ export default async function MockPaymentPage({
             <div className="flex justify-between gap-4">
               <dt className="text-muted-foreground">Montant</dt>
               <dd className="font-semibold">
-                {Number(attempt.amount_usd).toFixed(2)} USD
+                {formatWalletAmount(attempt.total_price, attempt.currency)}
               </dd>
             </div>
             <div className="flex justify-between gap-4">

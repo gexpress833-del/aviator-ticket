@@ -4,6 +4,7 @@ import autoTable from "jspdf-autotable";
 
 import { requireRole } from "@/lib/auth/guards";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { formatWalletAmount } from "@/lib/wallets/format-money";
 
 export async function GET() {
   await connection();
@@ -13,7 +14,7 @@ export async function GET() {
   const { data: sellers, error: sellersError } = await admin
     .from("profiles")
     .select(
-      "id, display_name, is_active, points_balance, points_debt",
+      "id, display_name, is_active",
     )
     .eq("role", "vendeur")
     .order("display_name");
@@ -28,7 +29,8 @@ export async function GET() {
   const sellerIds = (sellers ?? []).map((seller) => seller.id);
   const [
     { data: allocations, error: allocationsError },
-    { data: pointTransactions, error: pointsError },
+    { data: wallets, error: walletsError },
+    { data: ledgerEntries, error: ledgerEntriesError },
   ] = sellerIds.length
     ? await Promise.all([
         admin
@@ -38,17 +40,25 @@ export async function GET() {
           )
           .in("seller_id", sellerIds),
         admin
-          .from("point_transactions")
-          .select("seller_id, type, points")
+          .from("seller_wallets")
+          .select("seller_id, currency, available_balance, pending_balance")
+          .in("seller_id", sellerIds),
+        admin
+          .from("wallet_ledger_entries")
+          .select("seller_id, is_simulated")
           .in("seller_id", sellerIds),
       ])
     : [
         { data: [], error: null },
         { data: [], error: null },
+        { data: [], error: null },
       ];
 
-  if (allocationsError || pointsError) {
-    const message = allocationsError?.message ?? pointsError?.message;
+  if (allocationsError || walletsError || ledgerEntriesError) {
+    const message =
+      allocationsError?.message
+      ?? walletsError?.message
+      ?? ledgerEntriesError?.message;
     return NextResponse.json(
       { error: `Export impossible : ${message}` },
       { status: 500 },
@@ -59,8 +69,8 @@ export async function GET() {
     const sellerAllocations = (allocations ?? []).filter(
       (row) => row.seller_id === seller.id,
     );
-    const transactions = (pointTransactions ?? []).filter(
-      (row) => row.seller_id === seller.id,
+    const sellerWallets = (wallets ?? []).filter(
+      (wallet) => wallet.seller_id === seller.id,
     );
     const allocated = sellerAllocations.reduce(
       (total, row) => total + Number(row.allocated_quantity),
@@ -78,12 +88,14 @@ export async function GET() {
       (total, row) => total + Number(row.remaining_quantity),
       0,
     );
-    const paid = transactions
-      .filter((row) => row.type === "payout")
-      .reduce((total, row) => total + Math.abs(Number(row.points)), 0);
-    const adjustments = transactions
-      .filter((row) => row.type === "adjustment")
-      .reduce((total, row) => total + Number(row.points), 0);
+    const usdWallet = sellerWallets.find((wallet) => wallet.currency === "USD");
+    const cdfWallet = sellerWallets.find((wallet) => wallet.currency === "CDF");
+    const simulatedEntries = (ledgerEntries ?? []).filter(
+      (entry) => entry.seller_id === seller.id && entry.is_simulated,
+    ).length;
+    const realEntries = (ledgerEntries ?? []).filter(
+      (entry) => entry.seller_id === seller.id && !entry.is_simulated,
+    ).length;
 
     return [
       seller.display_name ?? "",
@@ -93,10 +105,19 @@ export async function GET() {
       activated,
       pending,
       remaining,
-      `${Number(seller.points_balance ?? 0).toFixed(2)} pts`,
-      `${Number(seller.points_debt ?? 0).toFixed(2)} pts`,
-      `${paid.toFixed(2)} pts`,
-      `${adjustments.toFixed(2)} pts`,
+      usdWallet
+        ? formatWalletAmount(usdWallet.available_balance, "USD")
+        : "Non initialisé",
+      usdWallet
+        ? formatWalletAmount(usdWallet.pending_balance, "USD")
+        : "Non initialisé",
+      cdfWallet
+        ? formatWalletAmount(cdfWallet.available_balance, "CDF")
+        : "Non initialisé",
+      cdfWallet
+        ? formatWalletAmount(cdfWallet.pending_balance, "CDF")
+        : "Non initialisé",
+      `${simulatedEntries} simulées / ${realEntries} réelles`,
     ];
   });
 
@@ -127,10 +148,11 @@ export async function GET() {
       "Activés",
       "En attente",
       "Restants",
-      "Points disponibles",
-      "Dette de points",
-      "Points payés",
-      "Ajustements",
+      "Disponible USD",
+      "En attente USD",
+      "Disponible CDF",
+      "En attente CDF",
+      "Écritures ledger",
     ]],
     body: rows,
     styles: {

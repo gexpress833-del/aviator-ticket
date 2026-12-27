@@ -29,7 +29,7 @@ export default async function UsersAdminPage() {
       admin
         .from("profiles")
         .select(
-          "id, role, is_active, display_name, phone, points_balance",
+          "id, role, is_active, display_name, phone",
         )
         .in("role", ["vendeur", "verificateur", "admin"])
         .order("display_name"),
@@ -227,15 +227,6 @@ export default async function UsersAdminPage() {
                         {profile.is_active ? "Actif" : "Inactif"}
                       </Badge>
                     </div>
-                  </div>
-
-                  <div className="mt-4 grid gap-3 sm:grid-cols-1">
-                    <p className="rounded-xl bg-zinc-50 p-3 text-xs font-medium text-zinc-500">
-                      Points disponibles
-                      <strong className="mt-1 block text-sm font-bold text-zinc-900">
-                        {Number(profile.points_balance ?? 0).toFixed(2)}
-                      </strong>
-                    </p>
                   </div>
 
                   <details className="mt-4 rounded-2xl border border-zinc-200 bg-zinc-50/70 p-4">

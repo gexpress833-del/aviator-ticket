@@ -7,6 +7,7 @@ import {
   LayoutDashboard,
   Store,
   Users,
+  WalletCards,
 } from "lucide-react";
 import { io } from "next/cache";
 
@@ -19,6 +20,7 @@ const adminNavigation = [
   { href: "/admin", label: "Tableau de bord", Icon: LayoutDashboard },
   { href: "/admin/events", label: "Événements", Icon: CalendarDays },
   { href: "/admin/sellers", label: "Vendeurs", Icon: Store },
+  { href: "/admin/withdrawals", label: "Retraits", Icon: WalletCards },
   { href: "/admin/users", label: "Utilisateurs", Icon: Users },
 ] as const;
 

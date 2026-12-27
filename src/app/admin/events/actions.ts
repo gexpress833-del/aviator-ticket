@@ -4,6 +4,11 @@ import { revalidatePath } from "next/cache";
 
 import { requireRole } from "@/lib/auth/guards";
 import { createAdminClient } from "@/lib/supabase/admin";
+import {
+  calculateSellerCommissionAmount,
+  moneyFromMinorUnits,
+  parseMoneyToMinorUnits,
+} from "@/lib/wallets/format-money";
 
 function textValue(formData: FormData, name: string) {
   return String(formData.get(name) ?? "").trim();
@@ -165,21 +170,14 @@ export async function createTier(formData: FormData) {
 
   const eventId = textValue(formData, "event_id");
   const name = textValue(formData, "name");
-  const priceUsd = Number(textValue(formData, "price_usd"));
+  const pricing = pricingValues(formData);
   const totalQuota = Number(textValue(formData, "total_quota"));
-  const sellerPoints = Number(textValue(formData, "seller_points"));
 
   if (!eventId || !name) {
     throw new Error("Événement et nom de catégorie requis.");
   }
-  if (!Number.isFinite(priceUsd) || priceUsd < 0) {
-    throw new Error("Le prix doit être positif ou nul.");
-  }
   if (!Number.isInteger(totalQuota) || totalQuota < 0) {
     throw new Error("Le quota doit être un entier positif ou nul.");
-  }
-  if (!Number.isFinite(sellerPoints) || sellerPoints < 0) {
-    throw new Error("Les points vendeur doivent être positifs ou nuls.");
   }
 
   const { data: tier, error } = await admin
@@ -187,10 +185,9 @@ export async function createTier(formData: FormData) {
     .insert({
       event_id: eventId,
       name,
-      price_usd: priceUsd,
       total_quota: totalQuota,
       sold_count: 0,
-      seller_points: sellerPoints,
+      ...pricing,
     })
     .select("id")
     .single();
@@ -207,9 +204,8 @@ export async function createTier(formData: FormData) {
     metadata: {
       event_id: eventId,
       name,
-      price_usd: priceUsd,
       total_quota: totalQuota,
-      seller_points: sellerPoints,
+      ...pricing,
     },
   });
 
@@ -223,21 +219,14 @@ export async function updateTier(formData: FormData) {
 
   const id = textValue(formData, "id");
   const name = textValue(formData, "name");
-  const priceUsd = Number(textValue(formData, "price_usd"));
+  const pricing = pricingValues(formData);
   const totalQuota = Number(textValue(formData, "total_quota"));
-  const sellerPoints = Number(textValue(formData, "seller_points"));
 
   if (!id || !name) {
     throw new Error("Catégorie invalide.");
   }
-  if (!Number.isFinite(priceUsd) || priceUsd < 0) {
-    throw new Error("Le prix doit être positif ou nul.");
-  }
   if (!Number.isInteger(totalQuota) || totalQuota < 0) {
     throw new Error("Le quota doit être un entier positif ou nul.");
-  }
-  if (!Number.isFinite(sellerPoints) || sellerPoints < 0) {
-    throw new Error("Les points vendeur doivent être positifs ou nuls.");
   }
 
   const { data: existing, error: existingError } = await admin
@@ -260,9 +249,8 @@ export async function updateTier(formData: FormData) {
     .from("ticket_tiers")
     .update({
       name,
-      price_usd: priceUsd,
       total_quota: totalQuota,
-      seller_points: sellerPoints,
+      ...pricing,
     })
     .eq("id", id);
 
@@ -278,13 +266,77 @@ export async function updateTier(formData: FormData) {
     metadata: {
       event_id: existing.event_id,
       name,
-      price_usd: priceUsd,
       total_quota: totalQuota,
       sold_count: existing.sold_count,
-      seller_points: sellerPoints,
+      ...pricing,
     },
   });
 
   revalidatePath("/");
   revalidatePath("/admin/events");
+}
+
+function pricingValues(formData: FormData) {
+  const priceUsd = moneyValue(formData, "price_usd");
+  const priceCdf = moneyValue(formData, "price_cdf");
+  const sellerMarkupUsd = moneyValue(formData, "seller_markup_usd");
+  const sellerMarkupCdf = moneyValue(formData, "seller_markup_cdf");
+  const commissionType = textValue(formData, "seller_commission_type");
+  const commissionRatePct = rateValue(formData, "seller_commission_rate_pct");
+  const commissionFixedUsd = moneyValue(
+    formData,
+    "seller_commission_fixed_usd",
+  );
+  const commissionFixedCdf = moneyValue(
+    formData,
+    "seller_commission_fixed_cdf",
+  );
+
+  if (!["percent", "fixed"].includes(commissionType)) {
+    throw new Error("Type de commission invalide.");
+  }
+
+  if (commissionType === "fixed") {
+    calculateSellerCommissionAmount({
+      markup: sellerMarkupUsd,
+      type: "fixed",
+      ratePct: commissionRatePct,
+      fixedAmount: commissionFixedUsd,
+    });
+    calculateSellerCommissionAmount({
+      markup: sellerMarkupCdf,
+      type: "fixed",
+      ratePct: commissionRatePct,
+      fixedAmount: commissionFixedCdf,
+    });
+  }
+
+  return {
+    price_usd: priceUsd,
+    price_cdf: priceCdf,
+    seller_markup_usd: sellerMarkupUsd,
+    seller_markup_cdf: sellerMarkupCdf,
+    seller_commission_type: commissionType,
+    seller_commission_rate_pct: commissionRatePct,
+    seller_commission_fixed_usd: commissionFixedUsd,
+    seller_commission_fixed_cdf: commissionFixedCdf,
+  };
+}
+
+function moneyValue(formData: FormData, name: string) {
+  const value = textValue(formData, name);
+  try {
+    return moneyFromMinorUnits(parseMoneyToMinorUnits(value));
+  } catch {
+    throw new Error(`Montant invalide pour ${name}. Utilisez au plus 2 décimales.`);
+  }
+}
+
+function rateValue(formData: FormData, name: string) {
+  const value = moneyValue(formData, name);
+  if (parseMoneyToMinorUnits(value) > BigInt(10000)) {
+    throw new Error("Le taux de commission doit être compris entre 0 et 100 %.");
+  }
+
+  return value;
 }

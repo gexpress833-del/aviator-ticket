@@ -4,6 +4,9 @@ import autoTable from "jspdf-autotable";
 
 import { requireRole } from "@/lib/auth/guards";
 import { createAdminClient } from "@/lib/supabase/admin";
+import {
+  formatWalletAmount,
+} from "@/lib/wallets/format-money";
 
 export async function GET(request: Request) {
   await connection();
@@ -15,7 +18,7 @@ export async function GET(request: Request) {
   let query = admin
     .from("tickets")
     .select(
-      "ticket_code, event_id, tier_id, seller_id, payment_confirmed, status, buyer_name, buyer_phone, used_at, created_at, ticket_tiers(name, price_usd), events(name)",
+      "id, ticket_code, event_id, tier_id, seller_id, payment_confirmed, status, buyer_name, buyer_phone, used_at, created_at, currency, total_price, seller_commission_amount, ticket_tiers(name), events(name)",
     )
     .order("created_at", { ascending: false });
 
@@ -32,7 +35,29 @@ export async function GET(request: Request) {
     );
   }
 
-  const rows = (tickets ?? []).map((ticket) => {
+  const ticketList = tickets ?? [];
+  const ticketIds = ticketList.map((ticket) => ticket.id).filter(Boolean);
+  const { data: paymentAttempts, error: attemptsError } = ticketIds.length
+    ? await admin
+        .from("payment_attempts")
+        .select(
+          "ticket_id, status, provider, currency, total_price, seller_commission_amount",
+        )
+        .in("ticket_id", ticketIds)
+    : { data: [], error: null };
+
+  if (attemptsError) {
+    return NextResponse.json(
+      { error: `Export impossible : ${attemptsError.message}` },
+      { status: 500 },
+    );
+  }
+
+  const attemptsByTicket = new Map(
+    (paymentAttempts ?? []).map((attempt) => [attempt.ticket_id, attempt]),
+  );
+
+  const rows = ticketList.map((ticket) => {
     const tier = Array.isArray(ticket.ticket_tiers)
       ? ticket.ticket_tiers[0]
       : ticket.ticket_tiers;
@@ -46,7 +71,18 @@ export async function GET(request: Request) {
       tier?.name ?? "",
       ticket.seller_id ? "Physique" : "En ligne",
       ticket.seller_id ?? "",
-      `${Number(tier?.price_usd ?? 0).toFixed(2)} USD`,
+      ticket.currency === "USD"
+        ? formatWalletAmount(ticket.total_price, "USD")
+        : "",
+      ticket.currency === "CDF"
+        ? formatWalletAmount(ticket.total_price, "CDF")
+        : "",
+      ticket.currency === "USD"
+        ? formatWalletAmount(ticket.seller_commission_amount ?? 0, "USD")
+        : "",
+      ticket.currency === "CDF"
+        ? formatWalletAmount(ticket.seller_commission_amount ?? 0, "CDF")
+        : "",
       ticket.status,
       ticket.buyer_name ?? "",
       ticket.buyer_phone ?? "",
@@ -56,6 +92,11 @@ export async function GET(request: Request) {
       ticket.used_at
         ? new Date(ticket.used_at).toLocaleString("fr-FR")
         : "",
+      attemptsByTicket.get(ticket.id)?.provider === "mock"
+        ? "Simulé"
+        : attemptsByTicket.get(ticket.id)
+          ? "Réel"
+          : "—",
     ];
   });
 
@@ -84,12 +125,16 @@ export async function GET(request: Request) {
       "Catégorie",
       "Canal",
       "Vendeur",
-      "Montant",
+      "Montant USD",
+      "Montant CDF",
+      "Commission USD",
+      "Commission CDF",
       "Statut",
       "Acheteur",
       "Téléphone",
       "Créé",
       "Utilisé",
+      "Paiement",
     ]],
     body: rows,
     styles: {

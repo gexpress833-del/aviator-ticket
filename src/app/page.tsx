@@ -13,8 +13,13 @@ import { createClient } from "@/lib/supabase/server";
 import { loadProfile } from "@/lib/auth/guards";
 import type { ProfileRole } from "@/lib/auth/guards";
 import { UserProfileLink } from "@/components/auth/user-profile-link";
-import { initiatePayment } from "@/lib/payments/flexpay";
+import { initiatePayment } from "@/lib/payments/mock-payments";
+import { getPaymentMode } from "@/lib/payments/payment-config";
 import { redirect } from "next/navigation";
+import {
+  formatWalletAmount,
+  parseMoneyToMinorUnits,
+} from "@/lib/wallets/format-money";
 
 export const instant = false;
 
@@ -23,12 +28,19 @@ async function purchaseTicket(formData: FormData) {
 
   const tierId = String(formData.get("tier_id") ?? "");
   const eventId = String(formData.get("event_id") ?? "");
+  const currency = String(formData.get("currency") ?? "");
+  const selectedCurrency = currency === "USD"
+    ? "USD"
+    : currency === "CDF"
+      ? "CDF"
+      : null;
   const buyerName = String(formData.get("buyer_name") ?? "").trim();
   const buyerPhone = String(formData.get("buyer_phone") ?? "").trim();
 
   if (
     !tierId
     || !eventId
+    || !selectedCurrency
     || !buyerName
     || !buyerPhone
     || buyerName.length > 120
@@ -43,6 +55,7 @@ async function purchaseTicket(formData: FormData) {
     const payment = await initiatePayment({
       eventId,
       tierId,
+      currency: selectedCurrency,
       buyerName,
       buyerPhone,
     });
@@ -67,9 +80,9 @@ type HomeAccount = {
 
 export default async function Home({ searchParams }: HomeProps) {
   const { error } = await searchParams;
-  const configuredPaymentMode = process.env.PAYMENT_MODE?.trim().toLowerCase();
+  const paymentMode = getPaymentMode();
   const mockPaymentsEnabled =
-    !configuredPaymentMode || configuredPaymentMode === "mock";
+    process.env.NODE_ENV !== "production" && paymentMode === "mock";
   const supabase = await createClient();
   let accountLink = { label: "Connexion", href: "/login" };
   let accountProfile: HomeAccount | null = null;
@@ -128,7 +141,7 @@ export default async function Home({ searchParams }: HomeProps) {
   const { data: tiers } = event
     ? await supabase
         .from("public_ticket_tier_availability")
-        .select("id, name, price_usd, total_quota, sold_count, public_remaining")
+        .select("id, name, price_usd, price_cdf, total_quota, sold_count, public_remaining")
         .eq("event_id", event.id)
         .order("name")
     : { data: [] };
@@ -140,7 +153,8 @@ export default async function Home({ searchParams }: HomeProps) {
     return {
       id: tier.id,
       name: tier.name,
-      priceUsd: Number(tier.price_usd),
+      priceUsd: String(tier.price_usd),
+      priceCdf: String(tier.price_cdf),
       totalQuota,
       soldCount,
       remaining: Number(tier.public_remaining),
@@ -162,7 +176,14 @@ export default async function Home({ searchParams }: HomeProps) {
     totalQuota > 0
       ? Math.min(100, Math.round((totalSold / totalQuota) * 100))
       : 0;
-  const availableTiers = ticketTiers.filter((tier) => tier.remaining > 0);
+  const availableTiers = ticketTiers.filter(
+    (tier) =>
+      tier.remaining > 0
+      && (
+        parseMoneyToMinorUnits(tier.priceUsd) > BigInt(0)
+        || parseMoneyToMinorUnits(tier.priceCdf) > BigInt(0)
+      ),
+  );
   const startsAtLabel = event?.starts_at
     ? new Intl.DateTimeFormat("fr-FR", {
         dateStyle: "long",
@@ -566,9 +587,15 @@ export default async function Home({ searchParams }: HomeProps) {
                     </div>
                     <div className="mt-5 flex items-end justify-between gap-3">
                       <p className="text-2xl font-black tracking-tight">
-                        {tier.priceUsd.toFixed(2)}{" "}
-                        <span className="text-sm font-semibold text-zinc-400">
-                          USD
+                        <span className="text-sm">
+                          {parseMoneyToMinorUnits(tier.priceUsd) > BigInt(0)
+                            ? formatWalletAmount(tier.priceUsd, "USD")
+                            : "USD non configuré"}
+                        </span>
+                        <span className="mt-1 block text-sm font-semibold text-zinc-400">
+                          {parseMoneyToMinorUnits(tier.priceCdf) > BigInt(0)
+                            ? formatWalletAmount(tier.priceCdf, "CDF")
+                            : "CDF non configuré"}
                         </span>
                       </p>
                       {tier.remaining > 0 ? (

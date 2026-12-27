@@ -8,9 +8,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import Link from "next/link";
 import {
-  BadgeCheck,
   CircleDollarSign,
-  Coins,
   Download,
   Filter,
   ScanLine,
@@ -29,6 +27,12 @@ import { requireRole } from "@/lib/auth/guards";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
+import {
+  formatMinorUnits,
+  formatWalletAmount,
+  parseMoneyToMinorUnits,
+  type WalletCurrency,
+} from "@/lib/wallets/format-money";
 
 async function cancelTicket(formData: FormData) {
   "use server";
@@ -144,7 +148,7 @@ export default async function AdminPage({ searchParams }: AdminPageProps) {
   const { data: lateSuccesses, error: lateSuccessesError } = await admin
     .from("payment_attempts")
     .select(
-      "reference, order_number, late_success_provider_reference, late_success_at, amount_usd, currency, status, buyer_name, ticket_id",
+      "reference, order_number, late_success_provider_reference, late_success_at, total_price, currency, status, buyer_name, ticket_id",
     )
     .not("late_success_at", "is", null)
     .order("late_success_at", { ascending: false })
@@ -159,7 +163,7 @@ export default async function AdminPage({ searchParams }: AdminPageProps) {
   const { data: refundRequests, error: refundRequestsError } = await admin
     .from("ticket_refund_requests")
     .select(
-      "id, ticket_id, payment_attempt_id, status, reason, created_at, tickets(ticket_code, buyer_name), payment_attempts(reference, amount_usd, currency)",
+      "id, ticket_id, payment_attempt_id, status, reason, created_at, tickets(ticket_code, buyer_name), payment_attempts(reference, total_price, currency)",
     )
     .in("status", ["requested", "approved"])
     .order("created_at", { ascending: false })
@@ -174,7 +178,7 @@ export default async function AdminPage({ searchParams }: AdminPageProps) {
   let ticketsQuery = admin
     .from("tickets")
     .select(
-      "id, event_id, tier_id, seller_id, ticket_code, status, payment_confirmed, buyer_name, buyer_phone, used_at, created_at, ticket_tiers(name, price_usd), events(name)",
+      "id, event_id, tier_id, seller_id, ticket_code, status, payment_confirmed, buyer_name, buyer_phone, used_at, created_at, currency, total_price, ticket_tiers(name), events(name)",
     )
     .order("created_at", { ascending: false });
 
@@ -191,7 +195,7 @@ export default async function AdminPage({ searchParams }: AdminPageProps) {
 
   let tiersQuery = admin
     .from("ticket_tiers")
-    .select("id, event_id, name, total_quota, sold_count, price_usd");
+    .select("id, event_id, name, total_quota, sold_count");
 
   if (eventFilter) {
     tiersQuery = tiersQuery.eq("event_id", eventFilter);
@@ -200,37 +204,41 @@ export default async function AdminPage({ searchParams }: AdminPageProps) {
   const { data: tiers } = await tiersQuery;
   const tierList = tiers ?? [];
 
-  const { data: sellers } = await admin
-    .from("profiles")
-    .select("points_balance, points_debt")
-    .eq("role", "vendeur");
-
-  const { data: pointRows } = await admin
-    .from("point_transactions")
-    .select("type, points");
-
-  const totalSales = ticketList
-    .filter((ticket) => ticket.status !== "cancelled" && ticket.status !== "refunded")
-    .reduce((total, ticket) => {
-      const tier = Array.isArray(ticket.ticket_tiers)
-        ? ticket.ticket_tiers[0]
-        : ticket.ticket_tiers;
-      return total + Number(tier?.price_usd ?? 0);
-    }, 0);
-
-  const onlineSales = ticketList
-    .filter((ticket) =>
-      ticket.seller_id === null
-      && ticket.status !== "cancelled"
-      && ticket.status !== "refunded",
-    )
-    .reduce((total, ticket) => {
-      const tier = Array.isArray(ticket.ticket_tiers)
-        ? ticket.ticket_tiers[0]
-        : ticket.ticket_tiers;
-      return total + Number(tier?.price_usd ?? 0);
-    }, 0);
-  const sellerChannelSales = totalSales - onlineSales;
+  const confirmedSales = ticketList.filter(
+    (ticket) =>
+      ticket.payment_confirmed
+      && ["valid", "used"].includes(ticket.status)
+      && (ticket.currency === "USD" || ticket.currency === "CDF"),
+  );
+  const totalSales = (currency: WalletCurrency) =>
+    confirmedSales
+      .filter((ticket) => ticket.currency === currency)
+      .reduce(
+        (total, ticket) => total + parseMoneyToMinorUnits(ticket.total_price),
+        BigInt(0),
+      );
+  const onlineSales = (currency: WalletCurrency) =>
+    confirmedSales
+      .filter(
+        (ticket) =>
+          ticket.seller_id === null
+          && ticket.currency === currency,
+      )
+      .reduce(
+        (total, ticket) => total + parseMoneyToMinorUnits(ticket.total_price),
+        BigInt(0),
+      );
+  const sellerChannelSales = (currency: WalletCurrency) =>
+    confirmedSales
+      .filter(
+        (ticket) =>
+          ticket.seller_id !== null
+          && ticket.currency === currency,
+      )
+      .reduce(
+        (total, ticket) => total + parseMoneyToMinorUnits(ticket.total_price),
+        BigInt(0),
+      );
 
   const soldCount = ticketList.filter(
     (ticket) => !["cancelled", "refunded"].includes(ticket.status),
@@ -250,26 +258,18 @@ export default async function AdminPage({ searchParams }: AdminPageProps) {
     ? Math.round((soldCount / ticketCapacity) * 100)
     : 0;
 
-  const availablePoints = (sellers ?? []).reduce(
-    (total, seller) => total + Number(seller.points_balance ?? 0),
-    0,
-  );
-  const pointsDebt = (sellers ?? []).reduce(
-    (total, seller) => total + Number(seller.points_debt ?? 0),
-    0,
-  );
-  const paidPoints = (pointRows ?? [])
-    .filter((row) => row.type === "payout")
-    .reduce(
-      (total, row) => total + Math.abs(Number(row.points)),
-      0,
-    );
-
   const metrics = [
     {
-      label: "Chiffre d’affaires",
-      value: `${totalSales.toFixed(2)} USD`,
-      detail: `En ligne : ${onlineSales.toFixed(2)} USD · Vendeurs : ${sellerChannelSales.toFixed(2)} USD`,
+      label: "Ventes confirmées USD",
+      value: formatMinorUnits(totalSales("USD"), "USD"),
+      detail: `En ligne : ${formatMinorUnits(onlineSales("USD"), "USD")} · Vendeurs : ${formatMinorUnits(sellerChannelSales("USD"), "USD")}`,
+      Icon: CircleDollarSign,
+      iconStyle: "bg-amber-100 text-amber-800",
+    },
+    {
+      label: "Ventes confirmées CDF",
+      value: formatMinorUnits(totalSales("CDF"), "CDF"),
+      detail: `En ligne : ${formatMinorUnits(onlineSales("CDF"), "CDF")} · Vendeurs : ${formatMinorUnits(sellerChannelSales("CDF"), "CDF")}`,
       Icon: CircleDollarSign,
       iconStyle: "bg-amber-100 text-amber-800",
     },
@@ -287,27 +287,6 @@ export default async function AdminPage({ searchParams }: AdminPageProps) {
       detail: `${usedCount} billet${usedCount > 1 ? "s" : ""} scanné${usedCount > 1 ? "s" : ""}`,
       Icon: ScanLine,
       iconStyle: "bg-emerald-100 text-emerald-800",
-    },
-    {
-      label: "Points disponibles",
-      value: `${availablePoints.toFixed(2)} pts`,
-      detail: "Solde actuel des vendeurs",
-      Icon: Coins,
-      iconStyle: "bg-violet-100 text-violet-800",
-    },
-    {
-      label: "Dette de points",
-      value: `${pointsDebt.toFixed(2)} pts`,
-      detail: "Compensation due après les annulations",
-      Icon: Coins,
-      iconStyle: "bg-red-100 text-red-800",
-    },
-    {
-      label: "Points payés",
-      value: `${paidPoints.toFixed(2)} pts`,
-      detail: "Total des points déjà versés",
-      Icon: BadgeCheck,
-      iconStyle: "bg-rose-100 text-rose-800",
     },
   ];
 
@@ -455,8 +434,7 @@ export default async function AdminPage({ searchParams }: AdminPageProps) {
                   {payment.late_success_provider_reference}
                 </p>
                 <p>
-                  Montant : {Number(payment.amount_usd).toFixed(2)}{" "}
-                  {payment.currency}
+                  Montant : {formatWalletAmount(payment.total_price, payment.currency)}
                 </p>
                 <p>
                   Reçue le :{" "}
@@ -511,8 +489,9 @@ export default async function AdminPage({ searchParams }: AdminPageProps) {
                     <p className="font-mono text-xs text-zinc-500">
                       Paiement {payment?.reference ?? request.payment_attempt_id}
                       {" · "}
-                      {Number(payment?.amount_usd ?? 0).toFixed(2)}{" "}
-                      {payment?.currency ?? "USD"}
+                      {payment
+                        ? formatWalletAmount(payment.total_price, payment.currency)
+                        : "—"}
                     </p>
                     <Badge variant="outline">
                       {request.status === "approved"
@@ -749,6 +728,7 @@ export default async function AdminPage({ searchParams }: AdminPageProps) {
                     <TableHead className="pl-6">Code</TableHead>
                     <TableHead>Événement</TableHead>
                     <TableHead>Catégorie</TableHead>
+                    <TableHead>Montant payé</TableHead>
                     <TableHead>Acheteur</TableHead>
                     <TableHead>Statut</TableHead>
                     <TableHead className="pr-6">Action</TableHead>
@@ -775,6 +755,11 @@ export default async function AdminPage({ searchParams }: AdminPageProps) {
                           {event?.name ?? "-"}
                         </TableCell>
                         <TableCell>{tier?.name ?? "-"}</TableCell>
+                        <TableCell>
+                          {ticket.payment_confirmed
+                            ? formatWalletAmount(ticket.total_price, ticket.currency)
+                            : "—"}
+                        </TableCell>
                         <TableCell>{ticket.buyer_name ?? "-"}</TableCell>
                         <TableCell>
                           <Badge

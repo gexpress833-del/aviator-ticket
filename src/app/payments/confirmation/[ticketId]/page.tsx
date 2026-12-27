@@ -11,6 +11,7 @@ import {
 import { createAdminClient } from "@/lib/supabase/admin";
 import { TicketActions } from "@/components/tickets/ticket-actions";
 import { hasConfirmedPaymentForTicket } from "@/lib/payments/ticket-activation";
+import { isWalletCurrency } from "@/lib/wallets/format-money";
 
 type ConfirmationPageProps = {
   params: Promise<{ ticketId: string }>;
@@ -27,7 +28,7 @@ export default async function ConfirmationPage({
   const { data: ticket, error } = await admin
     .from("tickets")
     .select(
-      "id, seller_id, tier_id, ticket_code, qr_token, status, payment_confirmed, buyer_name, buyer_phone, ticket_tiers(price_usd)",
+      "id, seller_id, tier_id, ticket_code, qr_token, status, payment_confirmed, buyer_name, buyer_phone, currency, total_price",
     )
     .eq("id", ticketId)
     .maybeSingle();
@@ -40,14 +41,12 @@ export default async function ConfirmationPage({
     notFound();
   }
 
-  const tier = Array.isArray(ticket.ticket_tiers)
-    ? ticket.ticket_tiers[0]
-    : ticket.ticket_tiers;
+  const currency = isWalletCurrency(ticket.currency) ? ticket.currency : null;
   if (
-    !tier
+    !currency
     || !["valid", "used"].includes(ticket.status)
     || !ticket.payment_confirmed
-    || !(await hasConfirmedPaymentForTicket(ticket.id, Number(tier.price_usd)))
+    || !(await hasConfirmedPaymentForTicket(ticket.id, ticket.total_price, currency))
   ) {
     notFound();
   }

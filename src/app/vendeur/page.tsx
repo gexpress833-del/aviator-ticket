@@ -10,11 +10,19 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { requireRole } from "@/lib/auth/guards";
-import { initiateSellerPayment } from "./actions";
+import { initiateSellerPayment, submitSellerWithdrawal } from "./actions";
 import {
   SellerPaymentActivity,
   type SellerPaymentAttempt,
 } from "@/components/seller/seller-payment-activity";
+import { SellerWithdrawalForm } from "@/components/seller/seller-withdrawal-form";
+import { getPaymentMode } from "@/lib/payments/payment-config";
+import {
+  addMoneyAmounts,
+  calculateSellerCommissionAmount,
+  formatWalletAmount,
+  isWalletCurrency,
+} from "@/lib/wallets/format-money";
 
 export const instant = false;
 
@@ -25,7 +33,10 @@ type SellerPageProps = {
 export default async function SellerPage({ searchParams }: SellerPageProps) {
   const { profile, supabase } = await requireRole(["vendeur", "admin"]);
   const { error: pageError } = await searchParams;
-  const configuredPaymentMode = process.env.PAYMENT_MODE?.trim().toLowerCase();
+  const configuredPaymentMode = getPaymentMode();
+  const mockPaymentsEnabled =
+    process.env.NODE_ENV !== "production"
+    && configuredPaymentMode === "mock";
   const { data: inventory, error } = await supabase
     .from("seller_allocation_inventory")
     .select("*")
@@ -37,10 +48,99 @@ export default async function SellerPage({ searchParams }: SellerPageProps) {
     throw new Error(`Impossible de charger le stock vendeur : ${error.message}`);
   }
 
+  const allocations = inventory ?? [];
+  const tierIds = [...new Set(allocations.map((allocation) => allocation.tier_id))];
+  const { data: tierPricing, error: tierPricingError } = tierIds.length
+    ? await supabase
+        .from("ticket_tiers")
+        .select(
+          "id, price_usd, price_cdf, seller_markup_usd, seller_markup_cdf, seller_commission_type, seller_commission_rate_pct, seller_commission_fixed_usd, seller_commission_fixed_cdf",
+        )
+        .in("id", tierIds)
+    : { data: [], error: null };
+
+  if (tierPricingError) {
+    throw new Error(`Impossible de charger les tarifs vendeur : ${tierPricingError.message}`);
+  }
+
+  const pricingByTier = new Map(
+    (tierPricing ?? []).map((tier) => {
+      const type = tier.seller_commission_type === "fixed"
+        ? "fixed"
+        : "percent";
+      return [
+        tier.id,
+        {
+          usd: {
+            total: addMoneyAmounts(tier.price_usd, tier.seller_markup_usd),
+            commission: calculateSellerCommissionAmount({
+              markup: tier.seller_markup_usd,
+              type,
+              ratePct: tier.seller_commission_rate_pct,
+              fixedAmount: tier.seller_commission_fixed_usd,
+            }),
+          },
+          cdf: {
+            total: addMoneyAmounts(tier.price_cdf, tier.seller_markup_cdf),
+            commission: calculateSellerCommissionAmount({
+              markup: tier.seller_markup_cdf,
+              type,
+              ratePct: tier.seller_commission_rate_pct,
+              fixedAmount: tier.seller_commission_fixed_cdf,
+            }),
+          },
+        },
+      ] as const;
+    }),
+  );
+
+  const { data: wallets, error: walletsError } = await supabase
+    .from("seller_wallets")
+    .select(
+      "id, currency, available_balance, pending_balance, reserved_balance, withdrawn_total",
+    )
+    .eq("seller_id", profile.id)
+    .order("currency");
+
+  if (walletsError) {
+    throw new Error(`Impossible de charger les portefeuilles : ${walletsError.message}`);
+  }
+
+  if (
+    profile.role === "vendeur"
+    && (!wallets?.some((wallet) => wallet.currency === "USD")
+      || !wallets.some((wallet) => wallet.currency === "CDF"))
+  ) {
+    throw new Error(
+      "Les portefeuilles USD/CDF ne sont pas initialisés. Vérifiez la migration 020.",
+    );
+  }
+
+  const [{ data: withdrawalMethods }, { data: withdrawalRequests }] =
+    await Promise.all([
+      supabase
+        .from("seller_withdrawal_methods")
+        .select(
+          "id, currency, label, provider_code, instructions, min_amount, max_amount",
+        )
+        .eq("is_active", true)
+        .order("currency")
+        .order("label"),
+      profile.role === "vendeur"
+        ? supabase
+            .from("seller_withdrawal_requests")
+            .select(
+              "id, currency, amount, status, external_reference, proof_note, rejection_reason, paid_at, created_at, payout_method_id",
+            )
+            .eq("seller_id", profile.id)
+            .order("created_at", { ascending: false })
+        : { data: [] },
+    ]);
+
   const { data: attempts, error: attemptsError } = await supabase
     .from("payment_attempts")
     .select(
-      "id, reference, status, amount_usd, ticket_id, buyer_name, buyer_phone, created_at",
+      "id, reference, status, total_price, currency, ticket_id, buyer_name, buyer_phone, created_at",
     )
     .eq("seller_id", profile.id)
     .eq("provider", "mock")
@@ -51,23 +151,11 @@ export default async function SellerPage({ searchParams }: SellerPageProps) {
     throw new Error(`Impossible de charger les paiements : ${attemptsError.message}`);
   }
 
-  const { data: pointTransactions, error: pointsError } = await supabase
-    .from("point_transactions")
-    .select("id, type, points, balance_after, debt_after, reason, created_at, ticket_id")
-    .eq("seller_id", profile.id)
-    .order("created_at", { ascending: false })
-    .order("id", { ascending: false })
-    .limit(50);
-
-  if (pointsError) {
-    throw new Error(`Impossible de charger le grand livre : ${pointsError.message}`);
-  }
-
-  const allocations = inventory ?? [];
-  const pointsBalance = Number(pointTransactions?.[0]?.balance_after ?? 0);
-  const pointsDebt = Number(pointTransactions?.[0]?.debt_after ?? 0);
   const availableAllocations = allocations.filter(
     (allocation) => Number(allocation.remaining_quantity) > 0,
+  );
+  const walletByCurrency = new Map(
+    (wallets ?? []).map((wallet) => [wallet.currency, wallet]),
   );
   const totals = allocations.reduce(
     (summary, allocation) => ({
@@ -94,20 +182,86 @@ export default async function SellerPage({ searchParams }: SellerPageProps) {
         </p>
       </section>
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-6">
+      {profile.role === "vendeur" ? (
+        <Card className="rounded-3xl border-zinc-200">
+          <CardHeader>
+            <CardDescription>Retrait des soldes disponibles</CardDescription>
+            <CardTitle>Demander un retrait</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-5">
+            {pageError === "withdrawal" ? (
+              <p className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+                La demande n&apos;a pas pu être créée. Vérifiez le portefeuille,
+                le moyen de retrait et le montant.
+              </p>
+            ) : null}
+            <SellerWithdrawalForm
+              methods={(withdrawalMethods ?? []) as {
+                id: string;
+                currency: "USD" | "CDF";
+                label: string;
+                provider_code: string;
+                instructions: string | null;
+                min_amount: string | number;
+                max_amount: string | number | null;
+              }[]}
+              action={submitSellerWithdrawal}
+            />
+
+            <div>
+              <h3 className="font-bold">Demandes et historique</h3>
+              {(withdrawalRequests ?? []).length === 0 ? (
+                <p className="mt-2 rounded-xl bg-zinc-50 p-3 text-sm text-zinc-500">
+                  Aucun retrait demandé.
+                </p>
+              ) : (
+                <div className="mt-3 overflow-x-auto">
+                  <table className="w-full min-w-[700px] text-left text-sm">
+                    <thead className="bg-zinc-50 text-xs uppercase text-zinc-500">
+                      <tr>
+                        <th className="px-3 py-2">Date</th>
+                        <th className="px-3 py-2">Montant</th>
+                        <th className="px-3 py-2">État</th>
+                        <th className="px-3 py-2">Référence / motif</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {(withdrawalRequests ?? []).map((request) => (
+                        <tr key={request.id} className="border-t">
+                          <td className="px-3 py-3">
+                            {new Date(request.created_at).toLocaleString("fr-FR")}
+                          </td>
+                          <td className="px-3 py-3 font-semibold">
+                            {isWalletCurrency(request.currency)
+                              ? formatWalletAmount(request.amount, request.currency)
+                              : "Devise invalide"}
+                          </td>
+                          <td className="px-3 py-3">
+                            <Badge variant="outline">{request.status}</Badge>
+                          </td>
+                          <td className="px-3 py-3">
+                            {request.external_reference
+                              ?? request.rejection_reason
+                              ?? request.proof_note
+                              ?? "—"}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          </CardContent>
+        </Card>
+      ) : null}
+
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {[
           { label: "Billets attribués", value: totals.allocated },
           { label: "Billets activés", value: totals.activated },
           { label: "Paiements en attente", value: totals.pending },
           { label: "Stock restant", value: totals.remaining },
-          {
-            label: "Points disponibles",
-            value: pointsBalance.toFixed(2),
-          },
-          {
-            label: "Dette de points",
-            value: pointsDebt.toFixed(2),
-          },
         ].map((item) => (
           <Card key={item.label} className="rounded-2xl border-zinc-200">
             <CardHeader className="pb-2">
@@ -137,6 +291,7 @@ export default async function SellerPage({ searchParams }: SellerPageProps) {
                   <tr>
                     <th className="px-5 py-3">Événement</th>
                     <th className="px-5 py-3">Catégorie</th>
+                    <th className="px-5 py-3">Prix client / commission</th>
                     <th className="px-5 py-3">Attribués</th>
                     <th className="px-5 py-3">Activés</th>
                     <th className="px-5 py-3">En attente</th>
@@ -156,9 +311,20 @@ export default async function SellerPage({ searchParams }: SellerPageProps) {
                         <div className="font-semibold text-zinc-900">
                           {allocation.tier_name}
                         </div>
-                        <div className="mt-1 text-xs text-zinc-500">
-                          {Number(allocation.price_usd).toFixed(2)} USD
-                        </div>
+                      </td>
+                      <td className="px-5 py-4 text-xs">
+                        {(["USD", "CDF"] as const).map((currency) => {
+                          const price = pricingByTier.get(allocation.tier_id);
+                          const amounts = currency === "USD" ? price?.usd : price?.cdf;
+                          return (
+                            <p key={currency}>
+                              <span className="font-semibold">{currency}:</span>{" "}
+                              {amounts
+                                ? `${formatWalletAmount(amounts.total, currency)} · commission ${formatWalletAmount(amounts.commission, currency)}`
+                                : "non configuré"}
+                            </p>
+                          );
+                        })}
                       </td>
                       <td className="px-5 py-4">
                         {allocation.allocated_quantity}
@@ -183,6 +349,54 @@ export default async function SellerPage({ searchParams }: SellerPageProps) {
         </CardContent>
       </Card>
 
+      <section className="space-y-4">
+        <div>
+          <h2 className="text-xl font-bold text-zinc-950">
+            Portefeuilles monétaires
+          </h2>
+          <p className="mt-1 text-sm text-zinc-500">
+            Les soldes USD et CDF sont indépendants. Aucune conversion entre
+            devises n&apos;est appliquée.
+          </p>
+        </div>
+        <div className="grid gap-4 lg:grid-cols-2">
+          {(["USD", "CDF"] as const).map((currency) => {
+            const wallet = walletByCurrency.get(currency);
+            const balances = [
+              ["Disponible", wallet?.available_balance],
+              ["En attente", wallet?.pending_balance],
+              ["Réservé", wallet?.reserved_balance],
+              ["Retiré", wallet?.withdrawn_total],
+            ] as const;
+
+            return (
+              <Card key={currency} className="rounded-3xl border-zinc-200">
+                <CardHeader className="border-b border-zinc-100">
+                  <CardDescription>Portefeuille {currency}</CardDescription>
+                  <CardTitle>{currency}</CardTitle>
+                </CardHeader>
+                <CardContent className="grid gap-3 p-5 sm:grid-cols-2">
+                  {balances.map(([label, amount]) => (
+                    <div key={label} className="rounded-xl bg-zinc-50 p-3">
+                      <p className="text-xs font-medium text-zinc-500">
+                        {label}
+                      </p>
+                      <p className="mt-1 font-bold text-zinc-900">
+                        {wallet
+                          ? formatWalletAmount(amount ?? 0, currency)
+                          : profile.role === "vendeur"
+                            ? "Non initialisé"
+                            : "—"}
+                      </p>
+                    </div>
+                  ))}
+                </CardContent>
+              </Card>
+            );
+          })}
+        </div>
+      </section>
+
       <p className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-6 text-amber-950">
         Le nombre restant tient compte des billets déjà réservés par une
         demande en attente. Un échec ou une annulation libérera ce stock ;
@@ -205,7 +419,7 @@ export default async function SellerPage({ searchParams }: SellerPageProps) {
                 et les coordonnées du client.
               </p>
             ) : null}
-            {configuredPaymentMode && configuredPaymentMode !== "mock" ? (
+            {!mockPaymentsEnabled ? (
               <p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
                 Seul le mode mock est disponible. Aucun paiement FlexPay réel
                 ne sera initié.
@@ -232,11 +446,25 @@ export default async function SellerPage({ searchParams }: SellerPageProps) {
                   >
                     {availableAllocations.map((allocation) => (
                       <option key={allocation.tier_id} value={allocation.tier_id}>
-                        {allocation.event_name} · {allocation.tier_name} ·{" "}
-                        {Number(allocation.price_usd).toFixed(2)} USD ·{" "}
+                        {allocation.event_name} · {allocation.tier_name} · USD{" "}
+                        {pricingByTier.get(allocation.tier_id)?.usd.total ?? "—"} / CDF{" "}
+                        {pricingByTier.get(allocation.tier_id)?.cdf.total ?? "—"} ·{" "}
                         {allocation.remaining_quantity} restant(s)
                       </option>
                     ))}
+                  </select>
+                </div>
+                <div className="grid gap-2 md:col-span-2">
+                  <Label htmlFor="seller-payment-currency">Devise du paiement</Label>
+                  <select
+                    id="seller-payment-currency"
+                    name="currency"
+                    className="h-11 rounded-xl border border-zinc-200 bg-white px-3 text-sm"
+                    required
+                    defaultValue="USD"
+                  >
+                    <option value="USD">USD</option>
+                    <option value="CDF">CDF</option>
                   </select>
                 </div>
                 <div className="grid gap-2">
@@ -293,74 +521,6 @@ export default async function SellerPage({ searchParams }: SellerPageProps) {
         </Card>
       ) : null}
 
-      <Card className="overflow-hidden rounded-3xl border-zinc-200">
-        <CardHeader className="border-b border-zinc-100">
-          <CardDescription>Historique comptable</CardDescription>
-          <CardTitle>Grand livre des points</CardTitle>
-          <p className="text-sm leading-6 text-zinc-500">
-            Les débits liés aux annulations restent visibles. Une dette éventuelle
-            est compensée par les points futurs avant tout versement.
-          </p>
-        </CardHeader>
-        <CardContent className="p-0">
-          {(pointTransactions ?? []).length === 0 ? (
-            <p className="p-5 text-sm text-zinc-500">
-              Aucune écriture de points pour le moment.
-            </p>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[760px] text-left text-sm">
-                <thead className="bg-zinc-50 text-xs font-semibold uppercase tracking-wide text-zinc-500">
-                  <tr>
-                    <th className="px-5 py-3">Date</th>
-                    <th className="px-5 py-3">Type</th>
-                    <th className="px-5 py-3">Variation</th>
-                    <th className="px-5 py-3">Solde après</th>
-                    <th className="px-5 py-3">Dette après</th>
-                    <th className="px-5 py-3">Motif / référence</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {(pointTransactions ?? []).map((transaction) => (
-                    <tr key={transaction.id} className="border-t border-zinc-100">
-                      <td className="whitespace-nowrap px-5 py-3 text-zinc-500">
-                        {new Date(transaction.created_at).toLocaleString("fr-FR")}
-                      </td>
-                      <td className="px-5 py-3 font-medium">
-                        {transaction.type}
-                      </td>
-                      <td
-                        className={`px-5 py-3 font-semibold ${
-                          Number(transaction.points) < 0
-                            ? "text-red-700"
-                            : "text-emerald-700"
-                        }`}
-                      >
-                        {Number(transaction.points) > 0 ? "+" : ""}
-                        {Number(transaction.points).toFixed(2)}
-                      </td>
-                      <td className="px-5 py-3">
-                        {Number(transaction.balance_after).toFixed(2)}
-                      </td>
-                      <td className="px-5 py-3">
-                        {Number(transaction.debt_after).toFixed(2)}
-                      </td>
-                      <td className="max-w-72 px-5 py-3">
-                        <p>{transaction.reason ?? "—"}</p>
-                        {transaction.ticket_id ? (
-                          <p className="mt-1 font-mono text-xs text-zinc-500">
-                            Billet {transaction.ticket_id}
-                          </p>
-                        ) : null}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </CardContent>
-      </Card>
     </div>
   );
 }

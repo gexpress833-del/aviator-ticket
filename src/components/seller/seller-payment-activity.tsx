@@ -15,12 +15,14 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { createClient } from "@/lib/supabase/client";
+import { formatWalletAmount, type WalletCurrency } from "@/lib/wallets/format-money";
 
 export type SellerPaymentAttempt = {
   id: string;
   reference: string;
   status: "pending" | "success" | "failed" | "expired" | "cancelled";
-  amount_usd: number;
+  total_price: string;
+  currency: WalletCurrency;
   ticket_id: string | null;
   buyer_name: string | null;
   buyer_phone: string | null;
@@ -55,7 +57,7 @@ export function SellerPaymentActivity({
       const { data, error } = await supabase
         .from("payment_attempts")
         .select(
-          "id, reference, status, amount_usd, ticket_id, buyer_name, buyer_phone, created_at",
+          "id, reference, status, total_price, currency, ticket_id, buyer_name, buyer_phone, created_at",
         )
         .eq("seller_id", sellerId)
         .eq("provider", "mock")
@@ -132,7 +134,7 @@ export function SellerPaymentActivity({
                   <TableCell>{attempt.buyer_name ?? "-"}</TableCell>
                   <TableCell>{attempt.buyer_phone ?? "-"}</TableCell>
                   <TableCell>
-                    {Number(attempt.amount_usd).toFixed(2)} USD
+                    {formatWalletAmount(attempt.total_price, attempt.currency)}
                   </TableCell>
                   <TableCell className="font-mono text-xs">
                     {attempt.reference}

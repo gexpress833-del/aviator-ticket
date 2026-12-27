@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 
 import { createAdminClient } from "@/lib/supabase/admin";
 import { hasConfirmedPaymentForTicket } from "@/lib/payments/ticket-activation";
+import { isWalletCurrency } from "@/lib/wallets/format-money";
 
 export async function GET(
   request: Request,
@@ -24,7 +25,7 @@ export async function GET(
   const { data: ticket, error } = await admin
     .from("tickets")
     .select(
-      "ticket_code, qr_token, seller_id, status, payment_confirmed, ticket_tiers(price_usd)",
+      "ticket_code, qr_token, seller_id, status, payment_confirmed, currency, total_price",
     )
     .eq("id", ticketId)
     .maybeSingle();
@@ -50,14 +51,12 @@ export async function GET(
     );
   }
 
-  const tier = Array.isArray(ticket.ticket_tiers)
-    ? ticket.ticket_tiers[0]
-    : ticket.ticket_tiers;
+  const currency = isWalletCurrency(ticket.currency) ? ticket.currency : null;
   if (
-    !tier
+    !currency
     || !["valid", "used"].includes(ticket.status)
     || !ticket.payment_confirmed
-    || !(await hasConfirmedPaymentForTicket(ticketId, Number(tier.price_usd)))
+    || !(await hasConfirmedPaymentForTicket(ticketId, ticket.total_price, currency))
   ) {
     return NextResponse.json(
       { error: "Le billet n'est pas activé par un paiement confirmé." },

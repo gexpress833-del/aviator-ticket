@@ -82,7 +82,6 @@ export async function createManagedUser(formData: FormData) {
       is_active: isActive,
       display_name: displayName || null,
       phone,
-      points_balance: 0,
     });
 
   if (profileError) {

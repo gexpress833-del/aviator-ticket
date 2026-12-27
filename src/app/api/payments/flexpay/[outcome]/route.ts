@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { assertMockPaymentsAvailable } from "@/lib/payments/payment-config";
 
 export async function GET(
   request: Request,
@@ -12,8 +13,9 @@ export async function GET(
     return NextResponse.redirect(new URL("/?error=purchase", url.origin));
   }
 
-  const configuredMode = process.env.PAYMENT_MODE?.trim().toLowerCase();
-  if (configuredMode && configuredMode !== "mock") {
+  try {
+    assertMockPaymentsAvailable();
+  } catch {
     return NextResponse.redirect(new URL("/?error=purchase", url.origin));
   }
 

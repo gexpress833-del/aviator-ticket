@@ -20,6 +20,10 @@ import {
 } from "@/components/ui/table";
 import { requireRole } from "@/lib/auth/guards";
 import {
+  addMoneyAmounts,
+  formatWalletAmount,
+} from "@/lib/wallets/format-money";
+import {
   createEvent,
   createTier,
   setEventScanEnabled,
@@ -58,7 +62,7 @@ export default async function EventsAdminPage() {
     ? await supabase
         .from("ticket_tiers")
         .select(
-          "id, event_id, name, price_usd, total_quota, sold_count, seller_points",
+          "id, event_id, name, price_usd, price_cdf, seller_markup_usd, seller_markup_cdf, seller_commission_type, seller_commission_rate_pct, seller_commission_fixed_usd, seller_commission_fixed_cdf, total_quota, sold_count",
         )
         .in("event_id", eventIds)
         .order("name")
@@ -336,11 +340,12 @@ export default async function EventsAdminPage() {
                       <TableHeader>
                         <TableRow className="bg-zinc-50/80 hover:bg-zinc-50/80">
                           <TableHead className="pl-4">Catégorie</TableHead>
-                          <TableHead>Prix USD</TableHead>
+                          <TableHead>Prix public</TableHead>
+                          <TableHead>Prix vendeur</TableHead>
+                          <TableHead>Commission vendeur</TableHead>
                           <TableHead>Quota</TableHead>
                           <TableHead>Vendus</TableHead>
                           <TableHead>Restantes</TableHead>
-                          <TableHead className="pr-4">Points vendeur</TableHead>
                         </TableRow>
                       </TableHeader>
                       <TableBody>
@@ -353,7 +358,39 @@ export default async function EventsAdminPage() {
                               {tier.name}
                             </TableCell>
                             <TableCell>
-                              {Number(tier.price_usd).toFixed(2)}
+                              <div>{formatWalletAmount(tier.price_usd, "USD")}</div>
+                              <div>{formatWalletAmount(tier.price_cdf, "CDF")}</div>
+                            </TableCell>
+                            <TableCell>
+                              <div>
+                                {formatWalletAmount(
+                                  addMoneyAmounts(tier.price_usd, tier.seller_markup_usd),
+                                  "USD",
+                                )}
+                              </div>
+                              <div>
+                                {formatWalletAmount(
+                                  addMoneyAmounts(tier.price_cdf, tier.seller_markup_cdf),
+                                  "CDF",
+                                )}
+                              </div>
+                            </TableCell>
+                            <TableCell>
+                              {tier.seller_commission_type === "percent" ? (
+                                <span>
+                                  {String(tier.seller_commission_rate_pct).replace(".", ",")}%
+                                  {" de la majoration"}
+                                </span>
+                              ) : (
+                                <>
+                                  <div>
+                                    {formatWalletAmount(tier.seller_commission_fixed_usd, "USD")} fixe
+                                  </div>
+                                  <div>
+                                    {formatWalletAmount(tier.seller_commission_fixed_cdf, "CDF")} fixe
+                                  </div>
+                                </>
+                              )}
                             </TableCell>
                             <TableCell>{tier.total_quota}</TableCell>
                             <TableCell>{tier.sold_count}</TableCell>
@@ -367,9 +404,6 @@ export default async function EventsAdminPage() {
                               >
                                 {tier.total_quota - tier.sold_count}
                               </Badge>
-                            </TableCell>
-                            <TableCell className="pr-4">
-                              {tier.seller_points}
                             </TableCell>
                           </TableRow>
                         ))}
@@ -388,7 +422,7 @@ export default async function EventsAdminPage() {
                   </summary>
                   <form
                     action={createTier}
-                    className="mt-4 grid gap-4 sm:grid-cols-2"
+                    className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4"
                   >
                     <input type="hidden" name="event_id" value={event.id} />
                     <div className="grid gap-2">
@@ -402,14 +436,108 @@ export default async function EventsAdminPage() {
                       />
                     </div>
                     <div className="grid gap-2">
-                      <Label htmlFor={`tier-price-${event.id}`}>Prix USD</Label>
+                      <Label htmlFor={`tier-price-usd-${event.id}`}>Prix public USD</Label>
                       <Input
-                        id={`tier-price-${event.id}`}
+                        id={`tier-price-usd-${event.id}`}
                         name="price_usd"
                         type="number"
                         min="0"
                         step="0.01"
+                        defaultValue="0.00"
+                        className="h-11 rounded-xl border-zinc-200 bg-white"
+                        required
+                      />
+                    </div>
+                    <div className="grid gap-2">
+                      <Label htmlFor={`tier-price-cdf-${event.id}`}>Prix public CDF</Label>
+                      <Input
+                        id={`tier-price-cdf-${event.id}`}
+                        name="price_cdf"
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        defaultValue="0.00"
+                        className="h-11 rounded-xl border-zinc-200 bg-white"
+                        required
+                      />
+                    </div>
+                    <div className="grid gap-2">
+                      <Label htmlFor={`tier-markup-usd-${event.id}`}>Majoration vendeur USD</Label>
+                      <Input
+                        id={`tier-markup-usd-${event.id}`}
+                        name="seller_markup_usd"
+                        type="number"
+                        min="0"
+                        step="0.01"
                         defaultValue="0"
+                        className="h-11 rounded-xl border-zinc-200 bg-white"
+                        required
+                      />
+                    </div>
+                    <div className="grid gap-2">
+                      <Label htmlFor={`tier-markup-cdf-${event.id}`}>Majoration vendeur CDF</Label>
+                      <Input
+                        id={`tier-markup-cdf-${event.id}`}
+                        name="seller_markup_cdf"
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        defaultValue="0"
+                        className="h-11 rounded-xl border-zinc-200 bg-white"
+                        required
+                      />
+                    </div>
+                    <div className="grid gap-2">
+                      <Label htmlFor={`tier-commission-type-${event.id}`}>Commission vendeur</Label>
+                      <select
+                        id={`tier-commission-type-${event.id}`}
+                        name="seller_commission_type"
+                        defaultValue="percent"
+                        className="h-11 rounded-xl border border-zinc-200 bg-white px-3 text-sm"
+                      >
+                        <option value="percent">Pourcentage de la majoration</option>
+                        <option value="fixed">Montant fixe par vente</option>
+                      </select>
+                    </div>
+                    <div className="grid gap-2">
+                      <Label htmlFor={`tier-commission-rate-${event.id}`}>Taux vendeur (%)</Label>
+                      <Input
+                        id={`tier-commission-rate-${event.id}`}
+                        name="seller_commission_rate_pct"
+                        type="number"
+                        min="0"
+                        max="100"
+                        step="0.01"
+                        defaultValue="70.00"
+                        className="h-11 rounded-xl border-zinc-200 bg-white"
+                        required
+                      />
+                      <p className="text-xs leading-5 text-zinc-500">
+                        La part plateforme correspond au complément de ce taux sur la majoration.
+                      </p>
+                    </div>
+                    <div className="grid gap-2">
+                      <Label htmlFor={`tier-commission-fixed-usd-${event.id}`}>Commission fixe USD</Label>
+                      <Input
+                        id={`tier-commission-fixed-usd-${event.id}`}
+                        name="seller_commission_fixed_usd"
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        defaultValue="0.00"
+                        className="h-11 rounded-xl border-zinc-200 bg-white"
+                        required
+                      />
+                    </div>
+                    <div className="grid gap-2">
+                      <Label htmlFor={`tier-commission-fixed-cdf-${event.id}`}>Commission fixe CDF</Label>
+                      <Input
+                        id={`tier-commission-fixed-cdf-${event.id}`}
+                        name="seller_commission_fixed_cdf"
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        defaultValue="0.00"
                         className="h-11 rounded-xl border-zinc-200 bg-white"
                         required
                       />
@@ -422,21 +550,6 @@ export default async function EventsAdminPage() {
                         type="number"
                         min="0"
                         step="1"
-                        className="h-11 rounded-xl border-zinc-200 bg-white"
-                        required
-                      />
-                    </div>
-                    <div className="grid gap-2">
-                      <Label htmlFor={`tier-points-${event.id}`}>
-                        Points vendeur
-                      </Label>
-                      <Input
-                        id={`tier-points-${event.id}`}
-                        name="seller_points"
-                        type="number"
-                        min="0"
-                        step="0.01"
-                        defaultValue="0"
                         className="h-11 rounded-xl border-zinc-200 bg-white"
                         required
                       />
@@ -462,7 +575,7 @@ export default async function EventsAdminPage() {
                     </summary>
                     <form
                       action={updateTier}
-                      className="mt-4 grid gap-4 sm:grid-cols-2"
+                      className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4"
                     >
                       <input type="hidden" name="id" value={tier.id} />
                       <div className="grid gap-2">
@@ -475,13 +588,100 @@ export default async function EventsAdminPage() {
                         />
                       </div>
                       <div className="grid gap-2">
-                        <Label>Prix USD</Label>
+                        <Label>Prix public USD</Label>
                         <Input
                           name="price_usd"
                           type="number"
                           min="0"
                           step="0.01"
-                          defaultValue={Number(tier.price_usd)}
+                          defaultValue={tier.price_usd}
+                          className="h-11 rounded-xl border-zinc-200 bg-zinc-50"
+                          required
+                        />
+                      </div>
+                      <div className="grid gap-2">
+                        <Label>Prix public CDF</Label>
+                        <Input
+                          name="price_cdf"
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          defaultValue={tier.price_cdf}
+                          className="h-11 rounded-xl border-zinc-200 bg-zinc-50"
+                          required
+                        />
+                      </div>
+                      <div className="grid gap-2">
+                        <Label>Majoration vendeur USD</Label>
+                        <Input
+                          name="seller_markup_usd"
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          defaultValue={tier.seller_markup_usd}
+                          className="h-11 rounded-xl border-zinc-200 bg-zinc-50"
+                          required
+                        />
+                      </div>
+                      <div className="grid gap-2">
+                        <Label>Majoration vendeur CDF</Label>
+                        <Input
+                          name="seller_markup_cdf"
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          defaultValue={tier.seller_markup_cdf}
+                          className="h-11 rounded-xl border-zinc-200 bg-zinc-50"
+                          required
+                        />
+                      </div>
+                      <div className="grid gap-2">
+                        <Label>Règle de commission vendeur</Label>
+                        <select
+                          name="seller_commission_type"
+                          defaultValue={tier.seller_commission_type}
+                          className="h-11 rounded-xl border border-zinc-200 bg-zinc-50 px-3 text-sm"
+                        >
+                          <option value="percent">Pourcentage de la majoration</option>
+                          <option value="fixed">Montant fixe par vente</option>
+                        </select>
+                      </div>
+                      <div className="grid gap-2">
+                        <Label>Taux vendeur (%)</Label>
+                        <Input
+                          name="seller_commission_rate_pct"
+                          type="number"
+                          min="0"
+                          max="100"
+                          step="0.01"
+                          defaultValue={tier.seller_commission_rate_pct}
+                          className="h-11 rounded-xl border-zinc-200 bg-zinc-50"
+                          required
+                        />
+                        <p className="text-xs leading-5 text-zinc-500">
+                          La part plateforme correspond au complément de ce taux sur la majoration.
+                        </p>
+                      </div>
+                      <div className="grid gap-2">
+                        <Label>Commission fixe USD</Label>
+                        <Input
+                          name="seller_commission_fixed_usd"
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          defaultValue={tier.seller_commission_fixed_usd}
+                          className="h-11 rounded-xl border-zinc-200 bg-zinc-50"
+                          required
+                        />
+                      </div>
+                      <div className="grid gap-2">
+                        <Label>Commission fixe CDF</Label>
+                        <Input
+                          name="seller_commission_fixed_cdf"
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          defaultValue={tier.seller_commission_fixed_cdf}
                           className="h-11 rounded-xl border-zinc-200 bg-zinc-50"
                           required
                         />
@@ -494,18 +694,6 @@ export default async function EventsAdminPage() {
                           min={tier.sold_count}
                           step="1"
                           defaultValue={tier.total_quota}
-                          className="h-11 rounded-xl border-zinc-200 bg-zinc-50"
-                          required
-                        />
-                      </div>
-                      <div className="grid gap-2">
-                        <Label>Points vendeur</Label>
-                        <Input
-                          name="seller_points"
-                          type="number"
-                          min="0"
-                          step="0.01"
-                          defaultValue={Number(tier.seller_points)}
                           className="h-11 rounded-xl border-zinc-200 bg-zinc-50"
                           required
                         />
