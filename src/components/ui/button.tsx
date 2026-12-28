@@ -1,4 +1,8 @@
+"use client"
+
 import { Button as ButtonPrimitive } from "@base-ui/react/button"
+import { LoaderCircle } from "lucide-react"
+import { useFormStatus } from "react-dom"
 import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "cn"
 
@@ -43,14 +47,32 @@ function Button({
   className,
   variant = "default",
   size = "default",
+  children,
+  disabled,
+  type,
   ...props
 }: ButtonPrimitive.Props & VariantProps<typeof buttonVariants>) {
+  const { pending } = useFormStatus()
+  const isSubmit = type === "submit"
+  const isPending = isSubmit && pending
+
   return (
     <ButtonPrimitive
       data-slot="button"
       className={cn(buttonVariants({ variant, size, className }))}
+      type={type}
+      disabled={disabled || isPending}
       {...props}
-    />
+    >
+      {isPending ? (
+        <>
+          <LoaderCircle aria-hidden="true" className="size-4 animate-spin" />
+          Chargement…
+        </>
+      ) : (
+        children
+      )}
+    </ButtonPrimitive>
   )
 }
 

@@ -1,6 +1,27 @@
 import "server-only";
 
 import { assertNoRealPaymentIntegration } from "@/lib/payments/payment-config";
+import {
+  flexPayDocumentationChecklist,
+  type FlexPayProviderAdapter,
+} from "@/lib/payments/flexpay-contract";
+
+export const flexPayAdapterPreparation: Pick<
+  FlexPayProviderAdapter,
+  "initiate" | "query" | "verifyWebhook"
+> = {
+  initiate: async () => {
+    throw new Error("FlexPay initiate adapter: official documentation required.");
+  },
+  query: async () => {
+    throw new Error("FlexPay query adapter: official documentation required.");
+  },
+  verifyWebhook: async () => "unsupported",
+};
+
+export function getFlexPayIntegrationChecklist() {
+  return flexPayDocumentationChecklist();
+}
 
 export function initiateFlexPayPayment(): never {
   assertNoRealPaymentIntegration();

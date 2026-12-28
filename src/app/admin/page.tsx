@@ -33,6 +33,7 @@ import {
   parseMoneyToMinorUnits,
   type WalletCurrency,
 } from "@/lib/wallets/format-money";
+import { PendingNativeButton } from "@/components/ui/pending-native-button";
 
 async function cancelTicket(formData: FormData) {
   "use server";
@@ -386,13 +387,13 @@ export default async function AdminPage({ searchParams }: AdminPageProps) {
                 <option value="refunded">Remboursé</option>
               </select>
             </label>
-            <button
+            <PendingNativeButton
               type="submit"
               className="inline-flex h-11 items-center justify-center gap-2 self-end rounded-xl bg-zinc-950 px-5 text-sm font-semibold text-white transition hover:bg-zinc-800 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-zinc-950"
             >
               <Filter aria-hidden="true" className="size-4" />
               Filtrer
-            </button>
+            </PendingNativeButton>
           </form>
         </CardContent>
       </Card>
@@ -524,12 +525,12 @@ export default async function AdminPage({ searchParams }: AdminPageProps) {
                         placeholder="Motif de la décision"
                         className="h-10 rounded-lg border border-zinc-200 px-3 text-sm"
                       />
-                      <button
+                      <PendingNativeButton
                         type="submit"
                         className="h-10 rounded-lg bg-zinc-950 px-3 text-sm font-semibold text-white"
                       >
                         Enregistrer la décision
-                      </button>
+                      </PendingNativeButton>
                     </form>
                   ) : (
                     <form
@@ -556,12 +557,12 @@ export default async function AdminPage({ searchParams }: AdminPageProps) {
                         placeholder="Preuve vérifiée / détails de confirmation"
                         className="rounded-lg border border-zinc-200 p-3 text-sm"
                       />
-                      <button
+                      <PendingNativeButton
                         type="submit"
                         className="h-10 rounded-lg bg-emerald-700 px-3 text-sm font-semibold text-white"
                       >
                         Confirmer le remboursement manuel
-                      </button>
+                      </PendingNativeButton>
                     </form>
                   )}
                 </div>
@@ -793,12 +794,12 @@ export default async function AdminPage({ searchParams }: AdminPageProps) {
                                   placeholder="Motif obligatoire"
                                   className="h-9 rounded-lg border border-zinc-200 px-3 text-sm"
                                 />
-                                <button
+                                <PendingNativeButton
                                   type="submit"
                                   className="h-9 rounded-lg bg-red-700 px-3 text-sm font-semibold text-white transition hover:bg-red-800"
                                 >
                                   Annuler le billet
-                                </button>
+                                </PendingNativeButton>
                               </form>
                             </details>
                           ) : (

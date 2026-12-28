@@ -16,6 +16,7 @@ import {
   formatWalletAmount,
   isWalletCurrency,
 } from "@/lib/wallets/format-money";
+import { PendingNativeButton } from "@/components/ui/pending-native-button";
 
 export const instant = false;
 
@@ -245,12 +246,12 @@ export default async function TicketPage({
                 className="rounded-lg border border-zinc-200 p-3 text-sm"
                 placeholder="Expliquez le motif de votre demande."
               />
-              <button
+              <PendingNativeButton
                 type="submit"
                 className="h-10 rounded-lg bg-zinc-950 px-4 text-sm font-semibold text-white"
               >
                 Envoyer la demande
-              </button>
+              </PendingNativeButton>
             </form>
           ) : null}
         </CardContent>
