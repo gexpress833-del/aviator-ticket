@@ -50,8 +50,11 @@ function Button({
   children,
   disabled,
   type,
+  pendingLabel = "Chargement…",
   ...props
-}: ButtonPrimitive.Props & VariantProps<typeof buttonVariants>) {
+}: ButtonPrimitive.Props & VariantProps<typeof buttonVariants> & {
+  pendingLabel?: React.ReactNode
+}) {
   const { pending } = useFormStatus()
   const isSubmit = type === "submit"
   const isPending = isSubmit && pending
@@ -67,7 +70,7 @@ function Button({
       {isPending ? (
         <>
           <LoaderCircle aria-hidden="true" className="size-4 animate-spin" />
-          Chargement…
+          {pendingLabel}
         </>
       ) : (
         children

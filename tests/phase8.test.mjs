@@ -71,3 +71,24 @@ test("consolidation migrations retain SQL row locks and scanner snapshot checks"
   assert.match(consolidationMigration, /v_attempt\.currency is distinct from v_ticket\.currency/i);
   assert.match(consolidationMigration, /create or replace function public\.verify_ticket/i);
 });
+
+test("FlexPay real adapter is disabled unless explicitly enabled", async () => {
+  const previous = process.env.FLEXPAY_REAL_ENABLED;
+  delete process.env.FLEXPAY_REAL_ENABLED;
+  const { getRealFlexPayMode, assertRealFlexPayEnabled } =
+    await import("../src/lib/payments/flexpay-real.ts");
+  assert.equal(getRealFlexPayMode(), "disabled");
+  assert.throws(() => assertRealFlexPayEnabled(), /désactivé/);
+  if (previous === undefined) delete process.env.FLEXPAY_REAL_ENABLED;
+  else process.env.FLEXPAY_REAL_ENABLED = previous;
+});
+
+test("FlexPay Mobile Money payload shape is prepared server-side", async () => {
+  const source = await readFile(
+    "src/lib/payments/flexpay-real.ts",
+    "utf8",
+  );
+  assert.match(source, /initiateRealFlexPayMobileMoney/i);
+  assert.match(source, /type:\s*["']1["']/);
+  assert.match(source, /callbackUrl:\s*input\.callbackUrl/);
+});

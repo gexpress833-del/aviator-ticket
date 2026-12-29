@@ -14,8 +14,11 @@ import { loadProfile } from "@/lib/auth/guards";
 import type { ProfileRole } from "@/lib/auth/guards";
 import { UserProfileLink } from "@/components/auth/user-profile-link";
 import { initiatePayment } from "@/lib/payments/mock-payments";
+import { initiatePublicRealPayment } from "@/lib/payments/real-payments";
+import { getRealFlexPayMode } from "@/lib/payments/flexpay-real";
 import { getPaymentMode } from "@/lib/payments/payment-config";
 import { redirect } from "next/navigation";
+import { io } from "next/cache";
 import {
   formatWalletAmount,
   parseMoneyToMinorUnits,
@@ -52,19 +55,36 @@ async function purchaseTicket(formData: FormData) {
   let paymentReference: string;
 
   try {
-    const payment = await initiatePayment({
-      eventId,
-      tierId,
-      currency: selectedCurrency,
-      buyerName,
-      buyerPhone,
-    });
-    paymentReference = payment.reference;
+    if (getRealFlexPayMode() === "sandbox") {
+      const payment = await initiatePublicRealPayment({
+        eventId,
+        tierId,
+        currency: selectedCurrency,
+        buyerName,
+        buyerPhone,
+      });
+      paymentReference = payment.reference;
+      if (payment.providerUrl) {
+        redirect(payment.providerUrl);
+      }
+    } else {
+      const payment = await initiatePayment({
+        eventId,
+        tierId,
+        currency: selectedCurrency,
+        buyerName,
+        buyerPhone,
+      });
+      paymentReference = payment.reference;
+    }
   } catch (error) {
     console.error("[payment] Initiation failed", error);
     redirect("/?error=purchase");
   }
 
+  if (getRealFlexPayMode() === "sandbox") {
+    redirect(`/payments/flexpay/${encodeURIComponent(paymentReference)}`);
+  }
   redirect(`/payments/mock/${encodeURIComponent(paymentReference)}`);
 }
 
@@ -79,10 +99,14 @@ type HomeAccount = {
 };
 
 export default async function Home({ searchParams }: HomeProps) {
+  await io();
   const { error } = await searchParams;
   const paymentMode = getPaymentMode();
   const mockPaymentsEnabled =
     process.env.NODE_ENV !== "production" && paymentMode === "mock";
+  const realPaymentsEnabled =
+    getRealFlexPayMode() === "sandbox";
+  const checkoutEnabled = mockPaymentsEnabled || realPaymentsEnabled;
   const supabase = await createClient();
   let accountLink = { label: "Connexion", href: "/login" };
   let accountProfile: HomeAccount | null = null;
@@ -614,7 +638,7 @@ export default async function Home({ searchParams }: HomeProps) {
             </div>
 
             <div id="reservation" className="scroll-mt-28">
-              {!mockPaymentsEnabled ? (
+              {!checkoutEnabled ? (
                 <div className="rounded-[2rem] border border-amber-200/20 bg-amber-300/10 p-6 text-amber-100 sm:p-8">
                   Le paiement live est temporairement désactivé.
                 </div>

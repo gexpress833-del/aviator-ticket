@@ -5,6 +5,14 @@ import {
   flexPayDocumentationChecklist,
   type FlexPayProviderAdapter,
 } from "@/lib/payments/flexpay-contract";
+export {
+  checkRealFlexPayTransaction,
+  initiateRealFlexPayCard,
+  initiateRealFlexPayMobileMoney,
+  mapRealFlexPayCheckStatus,
+  getRealFlexPayMode,
+  assertRealFlexPayEnabled,
+} from "@/lib/payments/flexpay-real";
 
 export const flexPayAdapterPreparation: Pick<
   FlexPayProviderAdapter,

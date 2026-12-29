@@ -6,6 +6,8 @@ import { redirect } from "next/navigation";
 import { requireRole } from "@/lib/auth/guards";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { assertMockPaymentsAvailable } from "@/lib/payments/payment-config";
+import { getRealFlexPayMode } from "@/lib/payments/flexpay-real";
+import { initiateSellerRealPayment } from "@/lib/payments/real-payments";
 
 function textValue(formData: FormData, name: string) {
   return String(formData.get(name) ?? "").trim();
@@ -86,7 +88,6 @@ export async function setSellerAllocation(formData: FormData) {
 
 export async function initiateSellerPayment(formData: FormData) {
   const { supabase } = await requireRole(["vendeur"]);
-  assertMockPaymentsAvailable();
   const tierId = textValue(formData, "tier_id");
   const currency = textValue(formData, "currency");
   const buyerName = textValue(formData, "buyer_name");
@@ -101,6 +102,44 @@ export async function initiateSellerPayment(formData: FormData) {
     redirect("/vendeur?error=payment");
   }
 
+  if (getRealFlexPayMode() === "sandbox") {
+    const { data, error } = await supabase.rpc(
+      "initiate_multicurrency_mock_seller_payment",
+      {
+        p_tier_id: tierId,
+        p_currency: currency,
+        p_buyer_name: buyerName,
+        p_buyer_phone: buyerPhone,
+      },
+    );
+    if (error) {
+      console.error("[seller-payment] FlexPay initiation failed", error.message);
+      redirect("/vendeur?error=payment");
+    }
+    const result = data as {
+      reference: string;
+      ticket_id: string;
+      ticket_code: string;
+      currency: "USD" | "CDF";
+      total_price: string;
+    };
+    const real = await initiateSellerRealPayment({
+      reference: result.reference,
+      ticketId: result.ticket_id,
+      ticketCode: result.ticket_code,
+      currency: result.currency,
+      totalPrice: result.total_price,
+      buyerName,
+      buyerPhone,
+    });
+    revalidatePath("/vendeur");
+    if (real.providerUrl) {
+      redirect(real.providerUrl);
+    }
+    redirect(`/payments/flexpay/${encodeURIComponent(real.reference)}`);
+  }
+
+  assertMockPaymentsAvailable();
   const { data, error } = await supabase.rpc(
     "initiate_multicurrency_mock_seller_payment",
     {

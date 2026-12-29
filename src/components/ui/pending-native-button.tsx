@@ -8,19 +8,22 @@ export function PendingNativeButton({
   pendingLabel = "Chargement…",
   disabled,
   className,
+  type = "submit",
   ...props
 }: React.ComponentProps<"button"> & {
   pendingLabel?: React.ReactNode;
 }) {
   const { pending } = useFormStatus();
+  const isPending = type === "submit" && pending;
 
   return (
     <button
       {...props}
-      disabled={disabled || pending}
+      type={type}
+      disabled={disabled || isPending}
       className={className}
     >
-      {pending ? (
+      {isPending ? (
         <span className="inline-flex items-center justify-center gap-2">
           <LoaderCircle aria-hidden="true" className="size-4 animate-spin" />
           {pendingLabel}

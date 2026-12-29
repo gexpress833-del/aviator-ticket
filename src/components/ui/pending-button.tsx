@@ -13,13 +13,15 @@ export function PendingButton({
   children,
   pendingLabel,
   disabled,
+  type,
   ...props
 }: PendingButtonProps) {
   const { pending } = useFormStatus();
+  const isPending = type === "submit" && pending;
 
   return (
-    <Button disabled={pending || disabled} {...props}>
-      {pending ? (
+    <Button disabled={isPending || disabled} pendingLabel={pendingLabel} type={type} {...props}>
+      {isPending ? (
         <>
           <LoaderCircle aria-hidden="true" className="size-4 animate-spin" />
           {pendingLabel ?? "Chargement…"}

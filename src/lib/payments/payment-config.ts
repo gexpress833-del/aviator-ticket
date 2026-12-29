@@ -24,6 +24,9 @@ export function assertNoRealPaymentIntegration() {
     process.env.PAYMENT_MODE,
     process.env.NODE_ENV,
   );
+  if (process.env.FLEXPAY_REAL_ENABLED?.trim().toLowerCase() === "true") {
+    return mode;
+  }
   if (mode === "flexpay_sandbox" || mode === "flexpay_live") {
     throw new Error(
       "FlexPay reste bloqué jusqu'à l'intégration validée de sa documentation officielle.",
