@@ -2,27 +2,13 @@ import type { ReactNode } from "react";
 import { Suspense } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import {
-  CalendarDays,
-  LayoutDashboard,
-  Store,
-  Users,
-  WalletCards,
-} from "lucide-react";
 import { io } from "next/cache";
 
+import { AdminNavigation } from "@/components/admin/admin-navigation";
 import { UserProfileLink } from "@/components/auth/user-profile-link";
 import { requireRole } from "@/lib/auth/guards";
 
 export const instant = false;
-
-const adminNavigation = [
-  { href: "/admin", label: "Tableau de bord", Icon: LayoutDashboard },
-  { href: "/admin/events", label: "Événements", Icon: CalendarDays },
-  { href: "/admin/sellers", label: "Vendeurs", Icon: Store },
-  { href: "/admin/withdrawals", label: "Retraits", Icon: WalletCards },
-  { href: "/admin/users", label: "Utilisateurs", Icon: Users },
-] as const;
 
 export default async function AdminLayout({
   children,
@@ -59,43 +45,29 @@ async function AdminContent({ children }: { children: ReactNode }) {
   return (
     <>
       <header className="sticky top-0 z-40 border-b border-zinc-200/80 bg-white/95 backdrop-blur-xl">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-6 gap-y-3 px-4 py-3 sm:px-6 lg:px-8">
+        <div className="relative mx-auto flex max-w-7xl items-center justify-between gap-2 px-3 py-3 sm:gap-4 sm:px-6 lg:px-8">
           <Link
             href="/"
-            className="flex shrink-0 items-center gap-3 rounded-xl focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-amber-500"
+            className="flex min-w-0 shrink items-center gap-2 rounded-xl focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-amber-500"
           >
             <Image
               src="/logo.jpg"
               alt=""
               width={96}
               height={96}
-              className="size-10 rounded-xl object-cover shadow-sm"
+              className="size-9 rounded-xl object-cover shadow-sm sm:size-10"
             />
             <span className="leading-none">
-              <span className="block text-sm font-black tracking-[0.14em]">
+              <span className="block text-xs font-black tracking-[0.08em] sm:text-sm sm:tracking-[0.14em]">
                 AVIATOR <span className="text-red-700">MUSIC</span>
               </span>
-              <span className="mt-1.5 block text-[9px] font-semibold uppercase tracking-[0.2em] text-zinc-500">
+              <span className="mt-1.5 hidden text-[9px] font-semibold uppercase tracking-[0.2em] text-zinc-500 sm:block">
                 Administration
               </span>
             </span>
           </Link>
 
-          <nav
-            aria-label="Navigation d’administration"
-            className="order-3 flex w-full gap-1 overflow-x-auto border-t border-zinc-100 pt-2 sm:order-none sm:w-auto sm:border-0 sm:pt-0"
-          >
-            {adminNavigation.map(({ href, label, Icon }) => (
-              <Link
-                key={href}
-                href={href}
-                className="inline-flex shrink-0 items-center gap-2 rounded-full px-3 py-2 text-xs font-semibold text-zinc-600 transition hover:bg-zinc-100 hover:text-zinc-950 sm:text-sm"
-              >
-                <Icon aria-hidden="true" className="size-4" />
-                {label}
-              </Link>
-            ))}
-          </nav>
+          <AdminNavigation />
 
           <UserProfileLink
             displayName={profile.display_name}

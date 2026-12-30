@@ -9,6 +9,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 
+import { PasswordVisibilityInput } from "@/components/auth/password-visibility-input";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -18,7 +19,7 @@ import { createClient } from "@/lib/supabase/server";
 export const instant = false;
 
 type LoginPageProps = {
-  searchParams: Promise<{ error?: string }>;
+  searchParams: Promise<{ error?: string; password_updated?: string }>;
 };
 
 async function login(formData: FormData) {
@@ -102,13 +103,14 @@ async function login(formData: FormData) {
 }
 
 export default async function LoginPage({ searchParams }: LoginPageProps) {
-  const { error } = await searchParams;
+  const { error, password_updated: passwordUpdated } = await searchParams;
   const messages: Record<string, string> = {
     missing: "Saisissez votre adresse e-mail et votre mot de passe.",
     credentials: "Adresse e-mail ou mot de passe incorrect.",
     profile: "Votre profil est introuvable.",
     disabled: "Votre compte est désactivé.",
     role: "Votre rôle ne permet pas d'accéder à un espace.",
+    recovery: "Ce lien de récupération est invalide ou expiré. Demandez-en un nouveau.",
   };
 
   return (
@@ -222,6 +224,14 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
             </p>
           </div>
 
+          {passwordUpdated === "1" ? (
+            <p
+              className="mt-6 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm leading-6 text-emerald-800"
+              role="status"
+            >
+              Votre mot de passe a été modifié. Connectez-vous avec votre nouveau mot de passe.
+            </p>
+          ) : null}
           {error && messages[error] ? (
             <p
               className="mt-6 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm leading-6 text-red-800"
@@ -256,24 +266,30 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
               </div>
             </div>
             <div className="grid gap-2">
-              <Label
-                htmlFor="password"
-                className="text-sm font-semibold text-zinc-800"
-              >
-                Mot de passe
-              </Label>
+              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                <Label
+                  htmlFor="password"
+                  className="text-sm font-semibold text-zinc-800"
+                >
+                  Mot de passe
+                </Label>
+                <Link
+                  href="/forgot-password"
+                  className="text-xs font-bold text-red-700 underline-offset-4 transition hover:text-red-900 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-600"
+                >
+                  Mot de passe oublié ?
+                </Link>
+              </div>
               <div className="relative">
                 <LockKeyhole
                   aria-hidden="true"
-                  className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-zinc-400"
+                  className="pointer-events-none absolute left-3.5 top-1/2 z-10 size-4 -translate-y-1/2 text-zinc-400"
                 />
-                <Input
+                <PasswordVisibilityInput
                   id="password"
                   name="password"
-                  type="password"
                   autoComplete="current-password"
                   className="h-12 rounded-xl border-zinc-200 bg-white pl-11 text-sm shadow-sm focus-visible:border-amber-500 focus-visible:ring-amber-500/20"
-                  required
                 />
               </div>
             </div>

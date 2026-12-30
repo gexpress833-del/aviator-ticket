@@ -108,6 +108,35 @@ test("live entry counter is authenticated and public ticket catalogue hides exac
   assert.doesNotMatch(publicTicketVerificationPage, /buyer_name|buyer_phone|date d’achat/i);
 });
 
+test("account recovery uses a private Supabase recovery link and password visibility controls", async () => {
+  const loginPage = await readFile("src/app/login/page.tsx", "utf8");
+  const forgotPasswordPage = await readFile(
+    "src/app/forgot-password/page.tsx",
+    "utf8",
+  );
+  const resetPasswordPage = await readFile(
+    "src/app/reset-password/page.tsx",
+    "utf8",
+  );
+  const authCallback = await readFile("src/app/auth/callback/route.ts", "utf8");
+  const passwordInput = await readFile(
+    "src/components/auth/password-visibility-input.tsx",
+    "utf8",
+  );
+
+  assert.match(loginPage, /Mot de passe oublié \?/);
+  assert.match(loginPage, /PasswordVisibilityInput/);
+  assert.match(forgotPasswordPage, /resetPasswordForEmail/);
+  assert.match(forgotPasswordPage, /Same response for existing and unknown addresses/);
+  assert.match(forgotPasswordPage, /\/auth\/callback/);
+  assert.match(authCallback, /exchangeCodeForSession/);
+  assert.match(authCallback, /safeNextPath/);
+  assert.match(resetPasswordPage, /auth\.updateUser\(\{ password \}\)/);
+  assert.match(resetPasswordPage, /password !== confirmation/);
+  assert.match(passwordInput, /visible \? "text" : "password"/);
+  assert.match(passwordInput, /aria-pressed=\{visible\}/);
+});
+
 test("FlexPay real adapter is disabled unless explicitly enabled", async () => {
   const previous = process.env.FLEXPAY_REAL_ENABLED;
   delete process.env.FLEXPAY_REAL_ENABLED;
