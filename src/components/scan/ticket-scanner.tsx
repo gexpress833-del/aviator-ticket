@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
+  getEventEntryCounts,
   getScanStates,
   verifyScannedTicket,
   type ScanEventState,
@@ -39,6 +40,10 @@ export function TicketScanner() {
   const [scanStates, setScanStates] = useState<ScanEventState[]>([]);
   const [scanStateLoading, setScanStateLoading] = useState(true);
   const [scanStateError, setScanStateError] = useState<string | null>(null);
+  const [selectedEventId, setSelectedEventId] = useState("");
+  const [entryCount, setEntryCount] = useState<{ eventId: string; count: number } | null>(null);
+  const [entryCountError, setEntryCountError] = useState<string | null>(null);
+  const [entryRefreshKey, setEntryRefreshKey] = useState(0);
   const lastInputRef = useRef("");
   const lastInputTimeRef = useRef(0);
 
@@ -94,6 +99,10 @@ export function TicketScanner() {
       }
 
       if (verification.outcome === "valid") {
+        if (eventId) {
+          setSelectedEventId(eventId);
+          setEntryRefreshKey((key) => key + 1);
+        }
         setResult({ type: "valid", ticket: verification });
         addRecentScan(verification.ticket_code ?? input, "valid");
       } else if (verification.outcome === "not_found") {
@@ -169,6 +178,39 @@ export function TicketScanner() {
   }, []);
 
   useEffect(() => {
+    if (!selectedEventId) return;
+
+    let disposed = false;
+    let inFlight = false;
+
+    async function refreshEntryCount() {
+      if (disposed || inFlight || document.visibilityState === "hidden") return;
+      inFlight = true;
+      try {
+        const counts = await getEventEntryCounts([selectedEventId]);
+        if (!disposed) {
+          setEntryCount({
+            eventId: selectedEventId,
+            count: counts[0]?.checked_in_count ?? 0,
+          });
+          setEntryCountError(null);
+        }
+      } catch {
+        if (!disposed) setEntryCountError(selectedEventId);
+      } finally {
+        inFlight = false;
+      }
+    }
+
+    void refreshEntryCount();
+    const countTimer = window.setInterval(() => void refreshEntryCount(), 5_000);
+    return () => {
+      disposed = true;
+      window.clearInterval(countTimer);
+    };
+  }, [selectedEventId, entryRefreshKey]);
+
+  useEffect(() => {
     let disposed = false;
 
     async function refreshScanStates() {
@@ -176,6 +218,11 @@ export function TicketScanner() {
         const states = await getScanStates();
         if (!disposed) {
           setScanStates(states);
+          setSelectedEventId((current) =>
+            states.some((event) => event.event_id === current)
+              ? current
+              : states[0]?.event_id ?? "",
+          );
           setScanStateError(null);
         }
       } catch (error) {
@@ -202,8 +249,29 @@ export function TicketScanner() {
     };
   }, []);
 
+  const selectedEvent = scanStates.find((event) => event.event_id === selectedEventId);
+
   return (
     <div className="mx-auto max-w-2xl space-y-5 px-4 py-6">
+      <section className="sticky top-0 z-30 -mx-4 flex flex-wrap items-center justify-between gap-3 border-b border-emerald-200 bg-emerald-50/95 px-4 py-3 text-emerald-950 shadow-sm backdrop-blur" aria-label="Compteur des personnes entrées" aria-live="polite">
+        <div className="min-w-0 flex-1">
+          <label htmlFor="entry-count-event" className="sr-only">Événement du compteur</label>
+          <select
+            id="entry-count-event"
+            value={selectedEventId}
+            onChange={(event) => setSelectedEventId(event.target.value)}
+            disabled={scanStates.length === 0}
+            className="max-w-full truncate bg-transparent text-xs font-semibold text-emerald-900 outline-none"
+          >
+            {scanStates.length === 0 ? <option value="">Aucun événement publié</option> : scanStates.map((event) => <option key={event.event_id} value={event.event_id}>{event.event_name}</option>)}
+          </select>
+          {selectedEvent ? <p className="mt-1 text-[11px] text-emerald-800">{selectedEvent.scan_enabled ? "Contrôle ouvert" : "Contrôle verrouillé"}</p> : null}
+        </div>
+        <p className="shrink-0 text-right text-sm font-bold tabular-nums">
+          Personnes en salle : <span className="text-2xl font-black">{entryCount?.eventId === selectedEventId ? entryCount.count : "—"}</span>
+          <span className="block text-[10px] font-medium text-emerald-800">{entryCountError === selectedEventId ? "Actualisation indisponible" : "Comptage PostgreSQL · 5 s"}</span>
+        </p>
+      </section>
       <CardShell>
         <div className="space-y-4">
           <div className="flex items-center justify-between gap-3">
@@ -213,7 +281,6 @@ export function TicketScanner() {
               </p>
               <h1 className="text-2xl font-bold">Scanner d&apos;entrée</h1>
             </div>
-            <Badge variant="secondary">{recentScans.length} cette session</Badge>
           </div>
 
           <section

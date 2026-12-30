@@ -1,6 +1,7 @@
 "use server";
 
 import { requireRole } from "@/lib/auth/guards";
+import { readEventEntryCount, type EventEntryCount } from "@/lib/entries/entry-count";
 
 export type ScanEventState = {
   event_id: string;
@@ -92,6 +93,19 @@ export async function getScanStates() {
   }
 
   return result.events;
+}
+
+export async function getEventEntryCounts(eventIds: string[]): Promise<EventEntryCount[]> {
+  const normalizedIds = [...new Set(eventIds)];
+  if (
+    normalizedIds.length > 50
+    || normalizedIds.some((eventId) => !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(eventId))
+  ) {
+    throw new Error("Événement invalide.");
+  }
+
+  const { supabase } = await requireRole(["verificateur", "admin"]);
+  return Promise.all(normalizedIds.map((eventId) => readEventEntryCount(supabase, eventId)));
 }
 
 export async function verifyScannedTicket(input: string) {

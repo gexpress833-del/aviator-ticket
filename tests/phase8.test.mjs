@@ -72,6 +72,42 @@ test("consolidation migrations retain SQL row locks and scanner snapshot checks"
   assert.match(consolidationMigration, /create or replace function public\.verify_ticket/i);
 });
 
+test("live entry counter is authenticated and public ticket catalogue hides exact stock", async () => {
+  const migration = await readFile(
+    "supabase/migrations/026_live_entry_counter.sql",
+    "utf8",
+  );
+  const publicAvailabilityRoute = await readFile(
+    "src/app/api/public/availability/route.ts",
+    "utf8",
+  );
+  const publicTicketVerificationRoute = await readFile(
+    "src/app/api/public/tickets/verify/route.ts",
+    "utf8",
+  );
+  const publicTicketVerificationPage = await readFile(
+    "src/components/storefront/ticket-authenticity-check.tsx",
+    "utf8",
+  );
+
+  assert.match(migration, /security definer/i);
+  assert.match(migration, /set search_path = public, pg_temp/i);
+  assert.match(migration, /auth\.uid\(\)/i);
+  assert.match(migration, /role not in \('verificateur', 'admin'\)/i);
+  assert.match(migration, /status::text = 'used'[\s\S]*used_at is not null/i);
+  assert.match(migration, /revoke all on function public\.get_event_entry_count/i);
+  assert.match(migration, /grant execute on function public\.get_event_entry_count\(uuid\)[\s\S]*to authenticated/i);
+  assert.match(migration, /revoke select \(total_quota, sold_count\)/i);
+  assert.match(migration, /as is_available/i);
+  assert.match(publicAvailabilityRoute, /status:\s*404/);
+  assert.doesNotMatch(publicAvailabilityRoute, /public_remaining|total_quota|sold_count/);
+  assert.match(publicTicketVerificationRoute, /return NextResponse\.json\(\{ outcome: "valid", event: publicEvent \}/);
+  assert.doesNotMatch(publicTicketVerificationRoute, /buyer_name|buyer_phone|created_at/);
+  assert.match(publicTicketVerificationPage, /fetch\("\/api\/public\/tickets\/verify"/);
+  assert.match(publicTicketVerificationPage, /Date de l’événement/);
+  assert.doesNotMatch(publicTicketVerificationPage, /buyer_name|buyer_phone|date d’achat/i);
+});
+
 test("FlexPay real adapter is disabled unless explicitly enabled", async () => {
   const previous = process.env.FLEXPAY_REAL_ENABLED;
   delete process.env.FLEXPAY_REAL_ENABLED;

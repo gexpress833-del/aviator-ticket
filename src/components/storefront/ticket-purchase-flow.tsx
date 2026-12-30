@@ -16,9 +16,7 @@ export type TicketOption = {
   name: string;
   priceUsd: string;
   priceCdf: string;
-  totalQuota: number;
-  soldCount: number;
-  remaining: number;
+  available: boolean;
 };
 
 type TicketPurchaseFlowProps = {
@@ -216,19 +214,12 @@ export function TicketPurchaseFlow({
                     >
                       {tier.name} ·{" "}
                       {priced ? formatWalletAmount(price, currency) : "non tarifé"} ·{" "}
-                      {tier.remaining} place{tier.remaining > 1 ? "s" : ""}
+                      Réservation disponible
                     </option>
                   );
                 })}
               </select>
             </div>
-            {selectedTier ? (
-              <p className="mt-2 text-sm leading-6 text-zinc-500">
-                {selectedTier.remaining} place
-                {selectedTier.remaining > 1 ? "s" : ""} disponible
-                {selectedTier.remaining > 1 ? "s" : ""} dans cette catégorie.
-              </p>
-            ) : null}
           </div>
         ) : null}
 

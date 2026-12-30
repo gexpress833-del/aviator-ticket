@@ -34,6 +34,8 @@ import {
   type WalletCurrency,
 } from "@/lib/wallets/format-money";
 import { PendingNativeButton } from "@/components/ui/pending-native-button";
+import { EntryCountPanel } from "@/components/admin/entry-count-panel";
+import { readEventEntryCount } from "@/lib/entries/entry-count";
 
 async function cancelTicket(formData: FormData) {
   "use server";
@@ -137,7 +139,7 @@ type AdminPageProps = {
 };
 
 export default async function AdminPage({ searchParams }: AdminPageProps) {
-  await requireRole(["admin"]);
+  const { supabase: authClient } = await requireRole(["admin"]);
   const admin = createAdminClient();
   const { event: eventFilter, status: statusFilter } = await searchParams;
 
@@ -145,6 +147,24 @@ export default async function AdminPage({ searchParams }: AdminPageProps) {
     .from("events")
     .select("id, name")
     .order("starts_at", { ascending: true, nullsFirst: false });
+
+  const initialEntryCounts = await Promise.all((events ?? []).map(async (event) => {
+    try {
+      const count = await readEventEntryCount(authClient, event.id);
+      return {
+        event_id: event.id,
+        event_name: event.name,
+        checked_in_count: count.checked_in_count,
+      };
+    } catch (error) {
+      console.error("[admin] Entry count lookup failed", event.id, error);
+      return {
+        event_id: event.id,
+        event_name: event.name,
+        checked_in_count: null,
+      };
+    }
+  }));
 
   const { data: lateSuccesses, error: lateSuccessesError } = await admin
     .from("payment_attempts")
@@ -348,6 +368,8 @@ export default async function AdminPage({ searchParams }: AdminPageProps) {
           </div>
         </div>
       </section>
+
+      <EntryCountPanel initialCounts={initialEntryCounts} />
 
       <Card className="rounded-2xl border-zinc-200/80 bg-white shadow-sm">
         <CardContent className="p-4 sm:p-5">
