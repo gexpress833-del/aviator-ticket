@@ -137,6 +137,34 @@ test("account recovery uses a private Supabase recovery link and password visibi
   assert.match(passwordInput, /aria-pressed=\{visible\}/);
 });
 
+test("Aviator PWA declares branded Android and iOS icons without caching private pages", async () => {
+  const manifest = JSON.parse(
+    await readFile("public/manifest.webmanifest", "utf8"),
+  );
+  const rootLayout = await readFile("src/app/layout.tsx", "utf8");
+  const serviceWorker = await readFile("public/sw.js", "utf8");
+  const favicon = await readFile("src/app/favicon.ico");
+  const icon192 = await readFile("public/icons/icon-192.png");
+  const icon512 = await readFile("public/icons/icon-512.png");
+  const appleIcon = await readFile("public/icons/apple-touch-icon.png");
+
+  assert.equal(manifest.name, "Aviator Music — Billetterie officielle");
+  assert.equal(manifest.display, "standalone");
+  assert.ok(manifest.icons.some((icon) => icon.sizes === "192x192"));
+  assert.ok(manifest.icons.some((icon) => icon.sizes === "512x512"));
+  assert.ok(manifest.icons.some((icon) => icon.purpose === "maskable"));
+  assert.match(rootLayout, /manifest:\s*"\/manifest\.webmanifest"/);
+  assert.match(rootLayout, /appleWebApp:/);
+  assert.match(rootLayout, /PwaRegistration/);
+  assert.equal(favicon.readUInt16LE(2), 1);
+  assert.equal(icon192.readUInt32BE(16), 192);
+  assert.equal(icon512.readUInt32BE(16), 512);
+  assert.equal(appleIcon.readUInt32BE(16), 180);
+  assert.match(serviceWorker, /request\.mode !== "navigate"/);
+  assert.match(serviceWorker, /caches\.match\("\/offline\.html"\)/);
+  assert.doesNotMatch(serviceWorker, /cache\.put\(/);
+});
+
 test("FlexPay real adapter is disabled unless explicitly enabled", async () => {
   const previous = process.env.FLEXPAY_REAL_ENABLED;
   delete process.env.FLEXPAY_REAL_ENABLED;
