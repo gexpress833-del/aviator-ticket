@@ -15,8 +15,14 @@ const allowedPaymentModes = ["mock", "flexpay_sandbox", "flexpay_live"];
 const productionMock = process.env.NODE_ENV === "production" && paymentMode === "mock";
 const realMode = ["flexpay_sandbox", "flexpay_live"].includes(paymentMode);
 const exposedSecretNames = Object.keys(process.env).filter((name) =>
-  /^NEXT_PUBLIC_.*(SERVICE_ROLE|SECRET|PRIVATE|PASSWORD|TOKEN|AUTHORIZATION|FLEXPAY)/i.test(name),
+  /^NEXT_PUBLIC_.*(SERVICE_ROLE|SECRET|PRIVATE|PASSWORD|TOKEN|AUTHORIZATION|FLEXPAY|CLOUDINARY)/i.test(name),
 );
+const cloudinaryVariables = [
+  "CLOUDINARY_CLOUD_NAME",
+  "CLOUDINARY_API_KEY",
+  "CLOUDINARY_API_SECRET",
+];
+const missingCloudinary = cloudinaryVariables.filter((name) => !process.env[name]?.trim());
 
 if (
   missing.length
@@ -70,11 +76,20 @@ if (process.exitCode) {
   process.exit();
 }
 
+if (missingCloudinary.length) {
+  console.warn(
+    `Recrutement : variables Cloudinary manquantes (${missingCloudinary.join(", ")}). ` +
+      "Le dépôt des candidatures restera indisponible tant qu'elles ne sont pas configurées.",
+  );
+}
+
 const secretValues = [
   process.env.SUPABASE_SERVICE_ROLE_KEY,
   process.env.FLEXPAY_AUTHORIZATION,
   process.env.FLEXPAY_MERCHANT,
-].filter((value) => value && value.length >= 24);
+  process.env.CLOUDINARY_API_KEY,
+  process.env.CLOUDINARY_API_SECRET,
+].filter((value) => value && value.length >= 16);
 const staticDirectory = join(process.cwd(), ".next", "static");
 
 async function findSecretLeaks(directory) {

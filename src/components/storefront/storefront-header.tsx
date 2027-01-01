@@ -51,9 +51,20 @@ export function StorefrontFooter() {
           AVIATOR <span className="text-amber-300">MUSIC</span>
         </Link>
         <p className="text-zinc-400">La billetterie officielle des événements Aviator Music.</p>
-        <Link href="/infos" className="text-zinc-300 transition hover:text-amber-300">
-          Aide & infos pratiques
-        </Link>
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
+          <Link href="/recrutement" className="text-zinc-300 transition hover:text-amber-300">
+            Devenir Ambassadeur
+          </Link>
+          <Link href="/recrutement/suivi" className="text-zinc-300 transition hover:text-amber-300">
+            Suivre ma candidature
+          </Link>
+          <Link href="/confidentialite" className="text-zinc-300 transition hover:text-amber-300">
+            Confidentialité
+          </Link>
+          <Link href="/infos" className="text-zinc-300 transition hover:text-amber-300">
+            Aide & infos pratiques
+          </Link>
+        </div>
       </div>
     </footer>
   );

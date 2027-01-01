@@ -4,6 +4,7 @@ import Link from "next/link";
 import {
   ArrowLeft,
   CheckCircle2,
+  IdCard,
   ShieldCheck,
   UserRound,
 } from "lucide-react";
@@ -19,6 +20,7 @@ import {
   profileRoleLabels,
   profileWorkspacePaths,
 } from "@/lib/auth/profile-meta";
+import { EDUCATION_LEVELS } from "@/lib/recruitment/constants";
 import { updateOwnProfile } from "./actions";
 
 type ProfilePageProps = {
@@ -64,6 +66,36 @@ async function ProfileContent({ searchParams }: ProfilePageProps) {
     .map((part) => part.charAt(0).toUpperCase())
     .join("");
   const roleLabel = profileRoleLabels[profile.role];
+  const ambassadorRows: Array<{ label: string; value: string | null | undefined }> = [
+    { label: "Nom", value: profile.last_name },
+    { label: "Postnom", value: profile.post_name },
+    { label: "Prénom", value: profile.first_name },
+    {
+      label: "Date de naissance",
+      value: profile.birth_date
+        ? (() => {
+            const date = new Date(`${profile.birth_date}T00:00:00Z`);
+            return Number.isNaN(date.getTime())
+              ? profile.birth_date
+              : date.toLocaleDateString("fr-FR", { dateStyle: "long", timeZone: "UTC" });
+          })()
+        : null,
+    },
+    { label: "WhatsApp", value: profile.phone },
+    { label: "Province", value: profile.province },
+    { label: "Ville / territoire", value: profile.city },
+    { label: "Commune", value: profile.commune },
+    { label: "Quartier / adresse physique", value: profile.physical_address },
+    {
+      label: "Niveau d’études",
+      value:
+        EDUCATION_LEVELS.find((level) => level.value === profile.education_level)?.label ??
+        profile.education_level,
+    },
+  ];
+  const hasAmbassadorInfo =
+    profile.role === "vendeur" &&
+    ambassadorRows.some((row) => Boolean(row.value && row.value.trim()));
 
   return (
     <>
@@ -127,9 +159,20 @@ async function ProfileContent({ searchParams }: ProfilePageProps) {
               className="absolute -right-20 -top-24 size-64 rounded-full border border-white/10 bg-white/[0.04]"
             />
             <div className="relative">
-              <span className="flex size-20 items-center justify-center rounded-3xl bg-gradient-to-br from-amber-300 to-red-600 text-2xl font-black text-zinc-950 shadow-lg shadow-black/20">
-                {initials || "U"}
-              </span>
+              {profile.avatar_public_id ? (
+                <Image
+                  src="/api/profile/avatar"
+                  alt={`Photo de profil de ${profileName}`}
+                  width={96}
+                  height={96}
+                  unoptimized
+                  className="size-24 rounded-3xl border border-white/15 object-cover shadow-lg shadow-black/20"
+                />
+              ) : (
+                <span className="flex size-20 items-center justify-center rounded-3xl bg-gradient-to-br from-amber-300 to-red-600 text-2xl font-black text-zinc-950 shadow-lg shadow-black/20">
+                  {initials || "U"}
+                </span>
+              )}
               <h2 className="mt-6 break-words text-2xl font-black tracking-tight">
                 {profileName}
               </h2>
@@ -165,7 +208,11 @@ async function ProfileContent({ searchParams }: ProfilePageProps) {
                     ? "Le nom affiché ne peut pas dépasser 100 caractères."
                     : feedback.error === "phone_length"
                       ? "Le numéro de téléphone ne peut pas dépasser 30 caractères."
-                      : "La mise à jour a échoué. Veuillez réessayer."}
+                      : feedback.error === "phone_invalid"
+                        ? "Le numéro de téléphone doit être un numéro congolais valide (ex. +243 81 234 5678)."
+                        : feedback.error === "phone_taken"
+                          ? "Ce numéro de téléphone est déjà associé à un autre compte de l’équipe."
+                          : "La mise à jour a échoué. Veuillez réessayer."}
               </div>
             ) : null}
 
@@ -241,6 +288,49 @@ async function ProfileContent({ searchParams }: ProfilePageProps) {
                 </div>
               </form>
             </section>
+
+            {hasAmbassadorInfo ? (
+              <section
+                aria-labelledby="profile-ambassador-heading"
+                className="rounded-3xl border border-zinc-200/80 bg-white p-5 shadow-sm sm:p-6"
+              >
+                <div className="flex items-center gap-3">
+                  <span className="flex size-10 items-center justify-center rounded-xl bg-amber-100 text-amber-900">
+                    <IdCard aria-hidden="true" className="size-5" />
+                  </span>
+                  <div>
+                    <h2
+                      id="profile-ambassador-heading"
+                      className="font-bold text-zinc-900"
+                    >
+                      Profil Ambassadeur
+                    </h2>
+                    <p className="mt-0.5 text-xs text-zinc-500">
+                      Informations reprises de ta candidature Aviator Music
+                    </p>
+                  </div>
+                </div>
+                <p className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs leading-5 text-amber-950">
+                  Ta photo passeport est utilisée comme photo de profil de ton compte vendeur.
+                  Ces informations sont gérées par l’équipe Aviator Music : demande-lui toute
+                  correction nécessaire.
+                </p>
+                <dl className="mt-4 grid gap-3 sm:grid-cols-2">
+                  {ambassadorRows.map((row) =>
+                    row.value && row.value.trim() ? (
+                      <div key={row.label} className="rounded-2xl bg-zinc-50 px-4 py-3">
+                        <dt className="text-[11px] font-bold uppercase tracking-[0.12em] text-zinc-500">
+                          {row.label}
+                        </dt>
+                        <dd className="mt-1 break-words text-sm font-semibold text-zinc-950">
+                          {row.value}
+                        </dd>
+                      </div>
+                    ) : null,
+                  )}
+                </dl>
+              </section>
+            ) : null}
 
             <section
               aria-labelledby="profile-access-heading"

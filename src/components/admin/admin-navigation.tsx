@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useId, useState } from "react";
 import {
   CalendarDays,
+  ClipboardList,
   LayoutDashboard,
   Store,
   Users,
@@ -14,6 +15,7 @@ import {
 const adminNavigation = [
   { href: "/admin", label: "Tableau de bord", Icon: LayoutDashboard },
   { href: "/admin/events", label: "Événements", Icon: CalendarDays },
+  { href: "/admin/recruitment", label: "Recrutement", Icon: ClipboardList },
   { href: "/admin/sellers", label: "Vendeurs", Icon: Store },
   { href: "/admin/withdrawals", label: "Retraits", Icon: WalletCards },
   { href: "/admin/users", label: "Utilisateurs", Icon: Users },

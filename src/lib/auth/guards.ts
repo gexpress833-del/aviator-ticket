@@ -11,6 +11,18 @@ export type AuthProfile = {
   is_active: boolean;
   display_name: string | null;
   phone: string | null;
+  avatar_public_id?: string | null;
+  avatar_version?: number | null;
+  avatar_format?: string | null;
+  first_name?: string | null;
+  post_name?: string | null;
+  last_name?: string | null;
+  birth_date?: string | null;
+  province?: string | null;
+  city?: string | null;
+  commune?: string | null;
+  physical_address?: string | null;
+  education_level?: string | null;
 };
 
 export async function loadProfile(
@@ -19,9 +31,7 @@ export async function loadProfile(
 ) {
   return supabase
     .from("profiles")
-    .select(
-      "id, role, is_active, display_name, phone",
-    )
+    .select("*")
     .eq("id", userId)
     .maybeSingle();
 }

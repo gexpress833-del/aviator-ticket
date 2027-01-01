@@ -43,6 +43,7 @@ async function ScanContent({ children }: { children: ReactNode }) {
             displayName={profile.display_name}
             email={user.email ?? null}
             role={profile.role}
+            avatarUrl={profile.avatar_public_id ? "/api/profile/avatar" : null}
           />
         </div>
       </header>

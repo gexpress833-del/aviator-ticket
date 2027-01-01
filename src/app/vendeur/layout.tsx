@@ -38,11 +38,12 @@ async function SellerContent({ children }: { children: ReactNode }) {
     <>
       <header className="border-b bg-white">
         <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3">
-          <p className="font-semibold">Espace vendeur</p>
+          <p className="font-semibold">Espace vendeur Aviator Music</p>
           <UserProfileLink
             displayName={profile.display_name}
             email={user.email ?? null}
             role={profile.role}
+            avatarUrl={profile.avatar_public_id ? "/api/profile/avatar" : null}
           />
         </div>
       </header>

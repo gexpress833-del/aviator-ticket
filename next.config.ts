@@ -48,6 +48,10 @@ const privatePaths = [
   "/forgot-password/:path*",
   "/reset-password/:path*",
   "/auth/:path*",
+  "/recrutement",
+  "/recrutement/:path*",
+  "/activation-vendeur",
+  "/activation-vendeur/:path*",
   "/api/:path*",
 ];
 

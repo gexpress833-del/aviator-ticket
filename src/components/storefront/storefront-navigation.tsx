@@ -9,6 +9,7 @@ const links = [
   { href: "/billets", label: "Billets" },
   { href: "/disponibilite", label: "Vérifier un billet" },
   { href: "/infos", label: "Infos pratiques" },
+  { href: "/recrutement", label: "Ambassadeurs" },
   { href: "/login", label: "Connexion" },
 ];
 
