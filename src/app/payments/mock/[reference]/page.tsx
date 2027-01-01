@@ -49,8 +49,6 @@ const statusLabels: Record<PaymentOutcome | "pending", string> = {
   cancelled: "Annulé",
 };
 
-export const instant = false;
-
 async function simulate(formData: FormData) {
   "use server";
 

@@ -18,7 +18,14 @@ export async function proxy(request: NextRequest) {
     loginUrl.pathname = "/login";
     loginUrl.search = "";
     loginUrl.searchParams.set("next", pathname);
-    return NextResponse.redirect(loginUrl);
+    const redirectResponse = NextResponse.redirect(loginUrl);
+    // Middleware redirects bypass the headers configured in next.config.ts.
+    redirectResponse.headers.set("Cache-Control", "private, no-store, max-age=0");
+    redirectResponse.headers.set("X-Robots-Tag", "noindex, nofollow");
+    redirectResponse.headers.set("X-Content-Type-Options", "nosniff");
+    redirectResponse.headers.set("X-Frame-Options", "DENY");
+    redirectResponse.headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
+    return redirectResponse;
   }
 
   return response;

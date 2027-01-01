@@ -11,8 +11,6 @@ import { getRealFlexPayMode } from "@/lib/payments/flexpay-real";
 import { getPaymentMode } from "@/lib/payments/payment-config";
 import { formatWalletAmount, parseMoneyToMinorUnits } from "@/lib/wallets/format-money";
 
-export const instant = false;
-
 export const metadata = {
   title: "Billets | Aviator Music",
   description: "Consultez les tarifs et réservez vos billets pour les événements Aviator Music.",

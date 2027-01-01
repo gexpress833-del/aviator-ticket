@@ -3,8 +3,6 @@ import { CalendarDays, MapPin, Music2 } from "lucide-react";
 import { StorefrontFooter, StorefrontHeader } from "@/components/storefront/storefront-header";
 import { createClient } from "@/lib/supabase/server";
 
-export const instant = false;
-
 export const metadata = {
   title: "Le festival | Aviator Music",
   description: "La vision, la programmation et les informations sur le festival Aviator Music.",

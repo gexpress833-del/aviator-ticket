@@ -17,8 +17,6 @@ type ConfirmationPageProps = {
   params: Promise<{ ticketId: string }>;
 };
 
-export const instant = false;
-
 export default async function ConfirmationPage({
   params,
 }: ConfirmationPageProps) {

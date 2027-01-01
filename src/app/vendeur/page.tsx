@@ -24,8 +24,6 @@ import {
   isWalletCurrency,
 } from "@/lib/wallets/format-money";
 
-export const instant = false;
-
 type SellerPageProps = {
   searchParams: Promise<{ error?: string }>;
 };

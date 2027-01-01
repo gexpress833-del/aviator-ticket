@@ -1,36 +1,54 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Aviator Tickets
 
-## Getting Started
+Billetterie officielle Aviator Music : Next.js 16 (App Router), Supabase (Auth + Postgres), PWA installable et déploiement **Cloudflare Workers** via OpenNext.
 
-First, run the development server:
+## Fonctionnalités
+
+- Catalogue public sans stock ni capacité exposés.
+- Vérification publique d'un billet par son code uniquement, sans nom du propriétaire ni date d'achat.
+- Compteur d'entrées et scanner réservés aux rôles autorisés (`verificateur`, `admin`).
+- Navigation responsive (menu hamburger sous `xl`), récupération de mot de passe par email.
+- PWA avec icône Aviator (Android et iPhone), sans mise en cache des pages privées ni des billets.
+- En-têtes de sécurité (CSP, HSTS, `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`, COOP/CORP) et `poweredByHeader: false`.
+
+## Développement local
+
+Prérequis : Node.js `>= 22.19.0`, npm.
 
 ```bash
+npm install
+cp .env.example .env.local   # renseigner les variables, ne jamais commiter .env.local
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Ouvrir [http://localhost:3000](http://localhost:3000). En développement, `PAYMENT_MODE=mock` active le simulateur de paiement ; il est interdit en production.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Déploiement Cloudflare
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Le projet est configuré pour Cloudflare Workers (`.open-next/worker.js`, assets statiques et cache incrémental dans `open-next.config.ts` / `wrangler.jsonc`).
 
-## Learn More
+```bash
+npx wrangler login
+npm run preview   # build + aperçu local dans le runtime Cloudflare (http://localhost:8787)
+npm run deploy    # build + déploiement du Worker
+```
 
-To learn more about Next.js, take a look at the following resources:
+Guide complet (variables, secrets, Supabase Auth, vérifications post-déploiement) : [`docs/cloudflare-deployment.md`](docs/cloudflare-deployment.md).
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Tests et contrôles
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+```bash
+npm run lint
+npx tsc --noEmit
+npm test
+npm run check:deployment   # contrôle des variables et absence de secrets dans le build
+```
 
-## Deploy on Vercel
+## Structure utile
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- `src/app` : pages et routes API (App Router).
+- `src/lib/supabase` : clients Supabase (navigateur, serveur, admin service role côté serveur uniquement).
+- `src/proxy.ts` : protection des routes `/admin`, `/vendeur`, `/scan`, `/login`.
+- `supabase/migrations` : migrations SQL (dont `026_live_entry_counter.sql`).
+- `public` : manifest PWA, service worker, icônes, `_headers` Cloudflare.
+- `wrangler.jsonc`, `open-next.config.ts`, `public/_headers` : configuration Cloudflare.

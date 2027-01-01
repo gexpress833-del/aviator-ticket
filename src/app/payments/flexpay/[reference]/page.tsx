@@ -6,8 +6,6 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { getRealFlexPayMode } from "@/lib/payments/flexpay-real";
 import { reconcileRealPaymentByOrderNumber } from "@/lib/payments/real-payments";
 
-export const instant = false;
-
 export default async function FlexPayPendingPage({
   params,
 }: {

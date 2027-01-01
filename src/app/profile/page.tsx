@@ -21,8 +21,6 @@ import {
 } from "@/lib/auth/profile-meta";
 import { updateOwnProfile } from "./actions";
 
-export const instant = false;
-
 type ProfilePageProps = {
   searchParams: Promise<{
     updated?: string;

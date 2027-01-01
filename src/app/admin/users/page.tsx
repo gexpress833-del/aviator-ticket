@@ -18,8 +18,6 @@ import {
   setManagedUserRole,
 } from "./actions";
 
-export const instant = false;
-
 export default async function UsersAdminPage() {
   await requireRole(["admin"]);
   const admin = createAdminClient();

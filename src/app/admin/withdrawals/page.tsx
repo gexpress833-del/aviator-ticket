@@ -18,8 +18,6 @@ import {
   upsertWithdrawalMethod,
 } from "./actions";
 
-export const instant = false;
-
 const statusLabels: Record<string, string> = {
   pending: "En attente",
   approved: "Approuvée",

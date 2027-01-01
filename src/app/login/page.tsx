@@ -16,8 +16,6 @@ import { Label } from "@/components/ui/label";
 import { loadProfile } from "@/lib/auth/guards";
 import { createClient } from "@/lib/supabase/server";
 
-export const instant = false;
-
 type LoginPageProps = {
   searchParams: Promise<{ error?: string; password_updated?: string }>;
 };

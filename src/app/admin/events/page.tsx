@@ -31,8 +31,6 @@ import {
   updateTier,
 } from "./actions";
 
-export const instant = false;
-
 function datetimeLocalValue(value: string | null) {
   if (!value) return "";
   const date = new Date(value);

@@ -16,8 +16,6 @@ import { SellerBuyersLive } from "@/components/admin/seller-buyers-live";
 import type { LiveBuyer } from "@/components/admin/seller-buyers-live";
 import { formatWalletAmount } from "@/lib/wallets/format-money";
 
-export const instant = false;
-
 export default async function SellersAdminPage() {
   await requireRole(["admin"]);
   const admin = createAdminClient();

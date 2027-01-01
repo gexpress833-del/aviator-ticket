@@ -18,8 +18,6 @@ import {
 } from "@/lib/wallets/format-money";
 import { PendingNativeButton } from "@/components/ui/pending-native-button";
 
-export const instant = false;
-
 const ticketStatusLabels: Record<string, string> = {
   valid: "Valide",
   used: "Utilisé",

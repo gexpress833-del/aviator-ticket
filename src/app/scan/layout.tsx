@@ -5,8 +5,6 @@ import { io } from "next/cache";
 import { UserProfileLink } from "@/components/auth/user-profile-link";
 import { requireRole } from "@/lib/auth/guards";
 
-export const instant = false;
-
 export default async function ScanLayout({
   children,
 }: {
