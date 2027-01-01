@@ -17,7 +17,7 @@ export default function Home() {
       <section className="relative isolate overflow-hidden bg-[#11110f] text-white">
         <div aria-hidden="true" className="absolute -left-40 -top-20 size-[28rem] rounded-full bg-red-600/20 blur-[110px]" />
         <div aria-hidden="true" className="absolute -right-32 bottom-0 size-[30rem] rounded-full bg-amber-400/15 blur-[120px]" />
-        <div className="relative mx-auto grid max-w-7xl items-center gap-12 px-4 py-16 sm:px-6 sm:py-20 lg:grid-cols-[1.1fr_0.9fr] lg:gap-16 lg:px-8 lg:py-24">
+        <div className="relative mx-auto grid max-w-7xl items-start gap-10 px-4 pb-12 pt-6 sm:gap-12 sm:px-6 sm:pb-14 sm:pt-8 lg:grid-cols-[1.1fr_0.9fr] lg:gap-16 lg:px-8 lg:pb-16 lg:pt-10">
           <div className="max-w-2xl">
             <span className="inline-flex items-center gap-2 rounded-full border border-amber-200/20 bg-white/5 px-4 py-2 text-[11px] font-bold uppercase tracking-[0.18em] text-amber-200">
               <span className="size-1.5 rounded-full bg-amber-300" /> Aviator Music · des événements dans toute la RDC
