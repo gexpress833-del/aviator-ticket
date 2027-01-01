@@ -2,6 +2,8 @@
 
 Billetterie officielle Aviator Music : Next.js 16 (App Router), Supabase (Auth + Postgres), PWA installable et déploiement **Cloudflare Workers** via OpenNext.
 
+Production : https://aviator-ticket.aviator-tickets.workers.dev
+
 ## Fonctionnalités
 
 - Catalogue public sans stock ni capacité exposés.

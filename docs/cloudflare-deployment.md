@@ -2,6 +2,8 @@
 
 Le site est déployé sur **Cloudflare Workers** via l'adaptateur [`@opennextjs/cloudflare`](https://opennext.js.org/cloudflare) (Next.js 16). Netlify n'est plus la cible de déploiement.
 
+Site en production : **https://aviator-ticket.aviator-tickets.workers.dev** (compte Cloudflare `aviatormusic001@gmail.com`, Worker `aviator-ticket`).
+
 ## Prérequis
 
 - Node.js `>= 22.19.0` (exigé par Wrangler 4.177 et OpenNext 1.21).
@@ -103,15 +105,17 @@ npm run deploy
 
 `opennextjs-cloudflare deploy` construit l'application, met à jour le cache statique et publie le Worker. Le Worker pèse environ 2,3 Mio compressé (limite plan gratuit : 3 Mio).
 
-3. Après le premier déploiement, récupérer l'URL `https://aviator-ticket.<sous-domaine>.workers.dev` et mettre à jour :
+3. URL du Worker : `https://aviator-ticket.aviator-tickets.workers.dev` (sous-domaine `aviator-tickets` du compte). Mettre à jour si nécessaire :
 
-   - `NEXT_PUBLIC_APP_URL` et `FLEXPAY_APP_URL` (build + runtime du Worker) ;
-   - `FLEXPAY_WEBHOOK_URL` et la callback FlexPay (`https://<domaine>/payments/webhook`) ;
+   - `NEXT_PUBLIC_APP_URL` et `FLEXPAY_APP_URL` dans `.env.local` (build) et dans les secrets du Worker (`npx wrangler secret bulk .dev.vars`) ;
+   - `FLEXPAY_WEBHOOK_URL` et la callback FlexPay (`https://aviator-ticket.aviator-tickets.workers.dev/payments/webhook`) ;
    - dans Supabase **Authentication → URL Configuration** :
-     - Site URL : `https://<domaine>` ;
-     - Redirect URLs : `https://<domaine>/auth/callback` et `http://localhost:3000/auth/callback` (développement local).
+     - Site URL : `https://aviator-ticket.aviator-tickets.workers.dev` ;
+     - Redirect URLs : `https://aviator-ticket.aviator-tickets.workers.dev/auth/callback` et `http://localhost:3000/auth/callback` (développement local).
 
    Puis relancer `npm run deploy` pour que les variables `NEXT_PUBLIC_*` soient intégrées au build.
+
+> **Important** : la récupération de mot de passe dans le runtime Cloudflare utilise la variable `NEXT_PUBLIC_APP_URL` côté serveur (`https://aviator-ticket.aviator-tickets.workers.dev/auth/callback?next=/reset-password`). Tant que cette URL n'est pas ajoutée dans Supabase Auth (Site URL + Redirect URLs), Supabase remplace le lien par l'ancienne Site URL (Netlify).
 
 Optionnel : associer un domaine personnalisé dans **Workers & Pages → aviator-ticket → Settings → Domains & Routes**, puis remplacer les URLs ci-dessus.
 
