@@ -38,9 +38,29 @@ export function TicketPurchaseFlow({
   error,
   action,
 }: TicketPurchaseFlowProps) {
+  const currencyOptions = (["USD", "CDF"] as const).filter((option) =>
+    tiers.some(
+      (tier) =>
+        parseMoneyToMinorUnits(option === "USD" ? tier.priceUsd : tier.priceCdf) >
+        BigInt(0),
+    ),
+  );
+  const initialCurrency: WalletCurrency = currencyOptions.includes("USD")
+    ? "USD"
+    : currencyOptions.includes("CDF")
+      ? "CDF"
+      : "USD";
   const [step, setStep] = useState(0);
-  const [selectedTierId, setSelectedTierId] = useState(tiers[0]?.id ?? "");
-  const [currency, setCurrency] = useState<WalletCurrency>("USD");
+  const [selectedTierId, setSelectedTierId] = useState(() => {
+    const firstPricedTier = tiers.find(
+      (tier) =>
+        parseMoneyToMinorUnits(
+          initialCurrency === "USD" ? tier.priceUsd : tier.priceCdf,
+        ) > BigInt(0),
+    );
+    return (firstPricedTier ?? tiers[0])?.id ?? "";
+  });
+  const [currency, setCurrency] = useState<WalletCurrency>(initialCurrency);
   const [buyerName, setBuyerName] = useState("");
   const [buyerPhone, setBuyerPhone] = useState("");
   const [formError, setFormError] = useState("");
@@ -184,13 +204,35 @@ export function TicketPurchaseFlow({
                 value={currency}
                 onChange={(event) => {
                   if (event.target.value === "USD" || event.target.value === "CDF") {
-                    setCurrency(event.target.value);
+                    const nextCurrency = event.target.value;
+                    setCurrency(nextCurrency);
+                    const currentTierPriced =
+                      selectedTier &&
+                      parseMoneyToMinorUnits(
+                        nextCurrency === "USD"
+                          ? selectedTier.priceUsd
+                          : selectedTier.priceCdf,
+                      ) > BigInt(0);
+                    if (!currentTierPriced) {
+                      const firstPricedTier = tiers.find(
+                        (tier) =>
+                          parseMoneyToMinorUnits(
+                            nextCurrency === "USD"
+                              ? tier.priceUsd
+                              : tier.priceCdf,
+                          ) > BigInt(0),
+                      );
+                      setSelectedTierId(firstPricedTier?.id ?? "");
+                    }
                   }
                 }}
                 className="h-12 w-full rounded-xl border border-zinc-200 bg-white px-4 text-sm outline-none transition focus:border-red-500 focus:ring-2 focus:ring-red-500/15"
               >
-                <option value="USD">USD</option>
-                <option value="CDF">CDF</option>
+                {currencyOptions.map((option) => (
+                  <option key={option} value={option}>
+                    {option}
+                  </option>
+                ))}
               </select>
             </div>
             <div className="grid gap-2">
@@ -293,9 +335,8 @@ export function TicketPurchaseFlow({
               </div>
             </dl>
             <p className="mt-3 text-xs leading-5 text-zinc-500">
-              Une demande de paiement mock sera créée pour ce numéro. Après
-              confirmation simulée, ton billet numérique et son QR code seront
-              disponibles.
+              Tu seras redirigé vers l’étape de paiement sécurisée. Ton billet
+              numérique et son QR code seront disponibles après confirmation.
             </p>
           </div>
         ) : null}

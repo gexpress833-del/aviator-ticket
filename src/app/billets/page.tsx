@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 
 import { StorefrontFooter, StorefrontHeader } from "@/components/storefront/storefront-header";
 import { TicketPurchaseFlow, type TicketOption } from "@/components/storefront/ticket-purchase-flow";
+import { formatEventDate } from "@/lib/events/public-events";
 import { createClient } from "@/lib/supabase/server";
 import { initiatePayment } from "@/lib/payments/mock-payments";
 import { initiatePublicRealPayment } from "@/lib/payments/real-payments";
@@ -70,7 +71,10 @@ export default async function BilletsPage({ searchParams }: BilletsPageProps) {
         .order("name")
     : { data: [] };
 
-  const tiers: TicketOption[] = (rows ?? []).map((tier) => ({
+  const publicRows = (rows ?? []).filter(
+    (tier) => !tier.name.trim().toUpperCase().startsWith("TEST-"),
+  );
+  const tiers: TicketOption[] = publicRows.map((tier) => ({
     id: tier.id,
     name: tier.name,
     priceUsd: String(tier.price_usd),
@@ -78,9 +82,7 @@ export default async function BilletsPage({ searchParams }: BilletsPageProps) {
     available: Boolean(tier.is_available),
   }));
   const availableTiers = tiers.filter((tier) => tier.available);
-  const startsAtLabel = event?.starts_at
-    ? new Intl.DateTimeFormat("fr-FR", { dateStyle: "long", timeStyle: "short" }).format(new Date(event.starts_at))
-    : null;
+  const startsAtLabel = formatEventDate(event?.starts_at, { includeTime: true });
 
   return (
     <main className="min-h-screen bg-[#f7f5f0] text-zinc-950">
@@ -119,8 +121,9 @@ export default async function BilletsPage({ searchParams }: BilletsPageProps) {
                       </span>
                     </div>
                     <div className="mt-4 flex flex-wrap gap-x-5 gap-y-1 text-sm font-bold text-zinc-700">
-                      {priceUsd > BigInt(0) ? <span>{formatWalletAmount(tier.priceUsd, "USD")}</span> : <span className="text-zinc-400">USD non configuré</span>}
-                      {priceCdf > BigInt(0) ? <span>{formatWalletAmount(tier.priceCdf, "CDF")}</span> : <span className="text-zinc-400">CDF non configuré</span>}
+                      {priceUsd > BigInt(0) ? <span>{formatWalletAmount(tier.priceUsd, "USD")}</span> : null}
+                      {priceCdf > BigInt(0) ? <span>{formatWalletAmount(tier.priceCdf, "CDF")}</span> : null}
+                      {priceUsd <= BigInt(0) && priceCdf <= BigInt(0) ? <span className="text-zinc-500">Tarif à confirmer</span> : null}
                     </div>
                   </article>
                 );
@@ -130,7 +133,7 @@ export default async function BilletsPage({ searchParams }: BilletsPageProps) {
 
             <div>
               {!checkoutEnabled ? (
-                <div className="rounded-[2rem] border border-amber-200 bg-amber-50 p-6 text-amber-950 sm:p-8">Le paiement est temporairement désactivé. Réessaie plus tard ou contacte l’organisateur.</div>
+                <div className="rounded-[2rem] border border-amber-200 bg-amber-50 p-6 text-amber-950 sm:p-8">Le paiement en ligne est temporairement indisponible. Réessaie plus tard ou contacte Aviator Music.</div>
               ) : availableTiers.length ? (
                 <TicketPurchaseFlow eventId={event.id} tiers={availableTiers} error={error === "purchase"} action={purchaseTicket} />
               ) : (

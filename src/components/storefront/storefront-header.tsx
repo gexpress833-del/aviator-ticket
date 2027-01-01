@@ -50,7 +50,7 @@ export function StorefrontFooter() {
         <Link href="/" className="font-bold tracking-[0.12em]">
           AVIATOR <span className="text-amber-300">MUSIC</span>
         </Link>
-        <p className="text-zinc-400">Aviator Music · Billetterie officielle</p>
+        <p className="text-zinc-400">La billetterie officielle des événements Aviator Music.</p>
         <Link href="/infos" className="text-zinc-300 transition hover:text-amber-300">
           Aide & infos pratiques
         </Link>

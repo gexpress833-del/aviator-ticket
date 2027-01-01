@@ -5,7 +5,7 @@ import { useEffect, useId, useState } from "react";
 
 const links = [
   { href: "/", label: "Accueil" },
-  { href: "/festival", label: "Le festival" },
+  { href: "/festival", label: "À l’affiche" },
   { href: "/billets", label: "Billets" },
   { href: "/disponibilite", label: "Vérifier un billet" },
   { href: "/infos", label: "Infos pratiques" },

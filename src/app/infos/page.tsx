@@ -9,7 +9,7 @@ export const metadata = {
 };
 
 const steps = [
-  { number: "01", title: "Choisis ton billet", description: "Compare les catégories, les tarifs et les places encore disponibles.", icon: Ticket },
+  { number: "01", title: "Choisis ton billet", description: "Compare les catégories et les tarifs affichés pour l’événement.", icon: Ticket },
   { number: "02", title: "Renseigne tes coordonnées", description: "Indique ton nom et ton numéro afin de préparer ta réservation.", icon: UserRound },
   { number: "03", title: "Vérifie et continue", description: "Relis le récapitulatif puis poursuis vers l’étape de paiement affichée.", icon: CreditCard },
 ];

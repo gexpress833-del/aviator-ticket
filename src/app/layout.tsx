@@ -18,7 +18,7 @@ export const metadata: Metadata = {
   title: "Aviator Music | Événements & billetterie",
   applicationName: "Aviator Music",
   description:
-    "Billetterie officielle des événements Aviator Music organisés dans les provinces de la RDC pour promouvoir la cohésion nationale, l’unité en Christ et l’amour du prochain.",
+    "Billetterie officielle Aviator Music : réserve ta place pour les événements et spectacles Aviator Music en RDC et vérifie l’authenticité de ton billet.",
   manifest: "/manifest.webmanifest",
   icons: {
     icon: [
