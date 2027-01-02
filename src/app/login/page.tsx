@@ -38,7 +38,11 @@ async function login(formData: FormData) {
   });
 
   if (error || !data.user) {
-    console.error("[login] Supabase credential sign-in failed", error?.code ?? "missing-user");
+    console.error(
+      "[login] Supabase credential sign-in failed",
+      error?.code ?? "missing-user",
+      error?.message ? "message-present" : "no-message",
+    );
     redirect("/login?error=credentials");
   }
 
