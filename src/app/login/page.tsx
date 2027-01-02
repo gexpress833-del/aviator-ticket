@@ -13,7 +13,7 @@ import { PasswordVisibilityInput } from "@/components/auth/password-visibility-i
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { loadProfile } from "@/lib/auth/guards";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
 type LoginPageProps = {
@@ -58,10 +58,13 @@ async function login(formData: FormData) {
     console.error("[login] Authenticated user ID differs from sign-in response");
   }
 
-  const { data: profile, error: profileError } = await loadProfile(
-    supabase,
-    user.id,
-  );
+  // Service-role lookup avoids stale browser/cookie RLS state at sign-in time.
+  const admin = createAdminClient();
+  const { data: profile, error: profileError } = await admin
+    .from("profiles")
+    .select("*")
+    .eq("id", user.id)
+    .maybeSingle();
 
   if (profileError) {
     console.error(
