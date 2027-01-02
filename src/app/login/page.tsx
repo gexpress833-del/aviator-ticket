@@ -30,13 +30,15 @@ async function login(formData: FormData) {
     redirect("/login?error=missing");
   }
 
+  const normalizedEmail = email.trim().toLowerCase();
   const supabase = await createClient();
   const { data, error } = await supabase.auth.signInWithPassword({
-    email,
+    email: normalizedEmail,
     password,
   });
 
   if (error || !data.user) {
+    console.error("[login] Supabase credential sign-in failed", error?.code ?? "missing-user");
     redirect("/login?error=credentials");
   }
 
@@ -77,7 +79,7 @@ async function login(formData: FormData) {
   }
 
   if (!profile) {
-    console.error("[login] No profile found for authenticated user");
+    console.error("[login] No profile found for authenticated user", user.id);
     await supabase.auth.signOut();
     redirect("/login?error=profile");
   }
