@@ -27,7 +27,7 @@ export default async function Home() {
               <span className="size-1.5 rounded-full bg-amber-300" /> Aviator Music · Billetterie officielle
             </span>
             <h1 className="mt-7 text-4xl font-black leading-[1.02] tracking-[-0.05em] sm:text-5xl lg:text-6xl">
-              Tous les événements Aviator Music, <span className="mt-2 block text-amber-300">une seule billetterie.</span>
+              Tous rendez-vous Aviator Music, <span className="mt-2 block text-amber-300">au même endroit, avec une seule billetterie.</span>
             </h1>
             <p className="mt-6 max-w-xl text-base leading-7 text-zinc-300 sm:text-lg sm:leading-8">
               Concerts, spectacles et grands rendez-vous : découvre les prochains événements Aviator Music en RDC et réserve ta place en quelques étapes, en toute confiance.

@@ -15,8 +15,8 @@ test("public storefront presents Aviator Music as a multi-event ticketing platfo
   );
   const layout = await readFile("src/app/layout.tsx", "utf8");
 
-  assert.match(home, /Tous les événements Aviator Music/);
-  assert.match(home, /une seule billetterie/);
+  assert.match(home, /Tous rendez-vous Aviator Music/);
+  assert.match(home, /au même endroit, avec une seule billetterie/);
   assert.match(home, /getFeaturedEvent/);
   assert.doesNotMatch(home, /Découvrir le festival/);
   assert.doesNotMatch(home, /Date annoncée sur la page Festival/);
